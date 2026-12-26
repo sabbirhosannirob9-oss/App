@@ -28,3 +28,15 @@ The repository is being migrated in stages. A polished native UI is not the same
 ## Planned architecture
 Android client -> WebSocket signaling relay (in-memory only) -> WebRTC peer connection.
 No Supabase, Firebase Database, or object storage is required. Optional push notifications would need a separate provider and cannot deliver offline messages without an online delivery mechanism.
+
+## Ephemeral signaling server
+The Node.js WebSocket relay lives in `signaling/`.
+- Run locally: `cd signaling && npm install && npm test && npm start`
+- WebSocket endpoint: `/signal`; health endpoint: `/health`.
+- Rooms accept exactly two connected peers. Room identifiers are temporary rendezvous codes, not accounts.
+- The relay forwards only offer/answer/ICE/bye signaling messages in RAM. It does not store chat, photos, audio, or call history.
+- Deploy the `signaling/` directory as a Node.js service (Node 20+), set the start command to `npm start`, and expose its HTTPS/WSS URL to the Android client.
+- Use a separate TURN provider/server for networks where direct ICE connectivity fails. Do not expose TURN credentials in a public repository; use short-lived credentials from a server-side secret.
+
+## Current milestone
+Milestone 1 adds the in-memory signaling relay and its automated two-peer test. The Android UI is not connected to this relay yet; that is the next client integration task. No production call/chat feature should be considered live until two physical devices pass end-to-end tests.
