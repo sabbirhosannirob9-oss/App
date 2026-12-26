@@ -1,6 +1,7 @@
 package com.nexa.ai
 
 import android.os.Bundle
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,10 +43,31 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun NexaRoot() {
-    var dark by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("nexa_preferences", MODE_PRIVATE) }
+    var dark by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selected by remember { mutableStateOf("Home") }
     var prompt by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf<Pair<String, Boolean>>()) }
+    var messages by remember {
+        mutableStateOf(
+            preferences.getString("chat_messages", null)
+                ?.lineSequence()
+                ?.filter { it.isNotBlank() }
+                ?.mapNotNull { row ->
+                    runCatching {
+                        val parts = row.split("|", limit = 2)
+                        Base64.decode(parts[1], Base64.NO_WRAP).toString(Charsets.UTF_8) to (parts[0] == "1")
+                    }.getOrNull()
+                }?.toList() ?: emptyList()
+        )
+    }
+    LaunchedEffect(dark) { preferences.edit().putBoolean("dark_mode", dark).apply() }
+    LaunchedEffect(messages) {
+        val encoded = messages.joinToString("\n") { (message, isUser) ->
+            (if (isUser) "1" else "0") + "|" + Base64.encodeToString(message.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        }
+        preferences.edit().putString("chat_messages", encoded).apply()
+    }
     val background = if (dark) Midnight else Color(0xFFF3F5FA)
     val surface = if (dark) SurfaceDark else Color.White
     val foreground = if (dark) Color(0xFFF4F7FC) else Color(0xFF172033)
@@ -81,10 +104,17 @@ private fun NexaRoot() {
         ) { inset ->
             when (selected) {
                 "Chat" -> ChatPage(messages, { messages = it }, prompt, { prompt = it }, foreground, muted, surface, inset)
-                "History" -> HistoryPage(messages, foreground, muted, surface, inset)
+                "History" -> HistoryPage(messages, { messages = emptyList() }, foreground, muted, surface, inset)
                 "Settings" -> SettingsPage(dark, { dark = it }, foreground, muted, surface, inset)
                 else -> HomePage(foreground, muted, surface, dark, inset, onChat = { selected = "Chat" }, onTool = {
-                    prompt = "Help me with $it"
+                    prompt = when (it) {
+                        "Write" -> "Help me write: "
+                        "Study" -> "Teach me this topic step by step: "
+                        "Translate" -> "Translate this into English: "
+                        "Image insight" -> "I want to understand an image. Help me describe what to upload."
+                        "Brainstorm" -> "Help me brainstorm ideas for: "
+                        else -> ""
+                    }
                     selected = "Chat"
                 })
             }
@@ -231,17 +261,24 @@ private fun ChatPage(
 }
 
 @Composable
-private fun HistoryPage(messages: List<Pair<String, Boolean>>, fg: Color, muted: Color, surface: Color, inset: PaddingValues) {
+private fun HistoryPage(messages: List<Pair<String, Boolean>>, clearHistory: () -> Unit, fg: Color, muted: Color, surface: Color, inset: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(inset).padding(20.dp)) {
-        Text("Recent activity", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("Conversations in this session.", color = muted, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Recent activity", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("Saved on this device.", color = muted, fontSize = 12.sp)
+            }
+            if (messages.isNotEmpty()) {
+                TextButton(onClick = clearHistory) { Text("Clear", color = Color(0xFFFF8A8A)) }
+            }
+        }
         Spacer(Modifier.height(18.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(surface).padding(18.dp)) {
             Icon(Icons.Default.History, null, tint = Lavender, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(9.dp))
             Text(if (messages.isEmpty()) "No conversations yet" else "${messages.count { it.second }} messages in this session",
                 color = fg, fontWeight = FontWeight.SemiBold)
-            Text("Chat persistence will be added with the local database layer.", color = muted, fontSize = 11.sp)
+            Text("Your conversation is stored locally on this device.", color = muted, fontSize = 11.sp)
         }
     }
 }
