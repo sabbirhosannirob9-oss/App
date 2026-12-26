@@ -217,7 +217,7 @@ private fun EmptyListScreen(
 
 @Composable
 private fun ChatScreen(
-    messages: List<ChatMessage>, fg: Color, muted: Color, panel: Color,
+    messages: MutableList<ChatMessage>, fg: Color, muted: Color, panel: Color,
     onBack: () -> Unit, onVoiceCall: () -> Unit, onVideoCall: () -> Unit
 ) {
     var draft by remember { mutableStateOf("") }
