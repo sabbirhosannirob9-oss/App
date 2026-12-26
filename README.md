@@ -1,25 +1,30 @@
-# Nexa AI — Native Android
+# Nexa Chat — Database-free P2P Messenger
 
-Premium Jetpack Compose Android starter. Package: `com.nexa.ai`.
+Native Kotlin + Jetpack Compose Android messenger. The former AI demo is being replaced.
 
-## Included
-- Premium dashboard with gradient hero and elevated tool cards
-- Chat interface with local preview reply (not a live AI connection)
-- Session activity screen
-- Dark/light appearance toggle
-- Bottom navigation
-- Min SDK 23; designed to run on Android 10+
+## Product rules
+- No AI features.
+- No database and no permanent message, image, voice-note, or call-history storage.
+- Messages and media are session-only and are discarded when the app session ends.
+- WebRTC is used for peer-to-peer audio/video and data transfer.
+- A lightweight signaling service is required to exchange WebRTC connection metadata. It must keep data in memory only and must not persist message/media payloads.
+- STUN/TURN may be required for reliable connections. TURN relays encrypted traffic when direct P2P is unavailable; it is not permanent storage.
 
-## Build
-Open in Android Studio with JDK 17, sync Gradle, then Build > Build APK(s).
+## Android
+- Package: `com.nexa.ai`
+- Min SDK 23 (Android 6.0); Android 10 supported.
+- Runtime camera/microphone permissions are requested only when the user starts the relevant feature.
+- OkHttp is used for signaling transport; WebRTC for peer connections.
 
-## Live AI status
-The current chat is a UI preview. No AI provider is connected yet. Add a secure backend endpoint before enabling live responses. Never embed a private provider API key in the APK. Image analysis and voice require separate backend/provider integrations and runtime permissions.
+## Privacy behavior
+- Android backup is disabled.
+- No chat persistence is implemented.
+- No message or media payload is sent to a database/storage bucket.
+- The signaling server should only relay ephemeral signaling events and must not log payloads.
 
-## Roadmap
-1. Connect secure AI backend and streaming chat.
-2. Persist conversations locally and add search/delete.
-3. Add image upload/analysis flow.
-4. Add translation and writing/study modes.
-5. Add voice input/output with permission handling.
-6. Add automated Android build and device testing.
+## Current implementation status
+The repository is being migrated in stages. A polished native UI is not the same as a connected messenger: live chat, media transfer, calling, identity verification, push delivery, and TURN configuration must each be implemented and tested before they are described as working.
+
+## Planned architecture
+Android client -> WebSocket signaling relay (in-memory only) -> WebRTC peer connection.
+No Supabase, Firebase Database, or object storage is required. Optional push notifications would need a separate provider and cannot deliver offline messages without an online delivery mechanism.
