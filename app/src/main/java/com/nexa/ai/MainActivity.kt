@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NexaRoot() {
     val context = LocalContext.current
-    val preferences = remember { context.getSharedPreferences("nexa_preferences", MODE_PRIVATE) }
+    val preferences = remember { context.getSharedPreferences("nexa_preferences", android.content.Context.MODE_PRIVATE) }
     var dark by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selected by remember { mutableStateOf("Home") }
     var prompt by remember { mutableStateOf("") }
