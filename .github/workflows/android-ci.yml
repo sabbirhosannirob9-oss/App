@@ -11,7 +11,22 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  signaling-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: signaling
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install signaling dependencies
+        run: npm install
+      - name: Test ephemeral signaling
+        run: npm test
+
+  android-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,7 +45,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: nexa-ai-debug
+          name: nexa-chat-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
