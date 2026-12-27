@@ -1027,7 +1027,7 @@ private fun ActiveScreen(
     LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         stickyHeader {
-            CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, scrollOffset.value)
+            CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, 0, panel)
         }
         item {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(panel).padding(15.dp),
@@ -1132,7 +1132,7 @@ private fun ConnectionsScreen(
 ) {
     val scrollState = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(20.dp)) {
-        CollapsingPageHeader("Connections", "People you have connected with", Icons.Default.PeopleAlt, fg, muted, scrollState.value)
+        CollapsingPageHeader("Connections", "People you have connected with", Icons.Default.PeopleAlt, fg, muted, scrollState.value, panel)
         Spacer(Modifier.height(18.dp))
         if (requests.isNotEmpty()) {
             Text("Requests (${requests.size})", color = fg, fontWeight = FontWeight.Bold)
@@ -1164,7 +1164,7 @@ private fun InboxScreen(
         messages[it.id]?.lastOrNull()?.body?.contains(query, true) == true }
     val scrollState = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(20.dp)) {
-        CollapsingPageHeader("Chats", "Temporary conversations · messages expire after 12 hours", Icons.Default.ChatBubbleOutline, fg, muted, scrollState.value)
+        CollapsingPageHeader("Chats", "Temporary conversations · messages expire after 12 hours", Icons.Default.ChatBubbleOutline, fg, muted, scrollState.value, panel)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Search people or recent messages") }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -1375,7 +1375,7 @@ private fun ProfileScreen(
     if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
     val profileScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(profileScroll).padding(20.dp)) {
-        CollapsingPageHeader("Your profile", "Manage your account and privacy", Icons.Default.PersonOutline, fg, muted, profileScroll.value)
+        CollapsingPageHeader("Your profile", "Manage your account and privacy", Icons.Default.PersonOutline, fg, muted, profileScroll.value, panel)
         Spacer(Modifier.height(14.dp))
         Text("Verification center", color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text("Badges appear only after a moderator approves your request.", color = muted, fontSize = 11.sp)
@@ -1631,7 +1631,7 @@ private fun EditAccountScreen(
 private fun CollapsingPageHeader(
     title: String, subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    fg: Color, muted: Color, scrollOffset: Int
+    fg: Color, muted: Color, scrollOffset: Int, headerBackground: Color
 ) {
     val progress = (scrollOffset / 150f).coerceIn(0f, 1f)
     val headerHeight = 76.dp - (progress * 28f).dp
@@ -1639,7 +1639,7 @@ private fun CollapsingPageHeader(
         Modifier.fillMaxWidth()
             .offset { androidx.compose.ui.unit.IntOffset(0, scrollOffset.coerceAtLeast(0)) }
             .zIndex(2f)
-            .background(Color(0xFF080D18))
+            .background(headerBackground)
             .height(headerHeight),
         verticalArrangement = Arrangement.Center
     ) {
