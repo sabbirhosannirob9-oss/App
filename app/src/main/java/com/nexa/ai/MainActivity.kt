@@ -524,7 +524,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     profileSaving = true
                     Thread {
                         val result = runCatching {
-                            val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
+                            val avatarUrl = when {
+                                avatarUri != null -> NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri))
+                                else -> "nexa-avatar://$selectedPreset"
+                            }
                             NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl, true, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                             LocalProfile.save(context, name, about, gender, age, avatarUrl)
                             avatarUrl
@@ -727,6 +730,9 @@ private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = nul
             LaunchedEffect(localUri) { localBitmap = withContext(Dispatchers.IO) { runCatching { localUri.let { uri -> android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(uri)) } }.getOrNull() } }
             if (localBitmap != null) Image(localBitmap!!.asImageBitmap(), "Selected avatar", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+        } else if (url.startsWith("nexa-avatar://")) {
+            val preset = url.substringAfter("nexa-avatar://").toIntOrNull()?.coerceIn(1, 16) ?: 1
+            NexaPresetAvatar(preset, Modifier.fillMaxSize())
         } else if (url.isNotBlank()) {
             NetworkPhoto(url, Modifier.fillMaxSize().clip(CircleShape), "Profile avatar")
         } else {
@@ -790,6 +796,50 @@ private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, f
 }
 
 @Composable
+private fun NexaPresetAvatar(index: Int, modifier: Modifier = Modifier) {
+    val palettes = listOf(
+        listOf(Color(0xFF1676B8), Color(0xFF202A46), Color(0xFFF0B68F)),
+        listOf(Color(0xFFE88FB2), Color(0xFF34243A), Color(0xFFE9B895)),
+        listOf(Color(0xFF6557C8), Color(0xFF20243A), Color(0xFFC98968)),
+        listOf(Color(0xFF55A77D), Color(0xFF171923), Color(0xFFE6B08D)),
+        listOf(Color(0xFF8A5BD0), Color(0xFF34223D), Color(0xFFF0C2A2)),
+        listOf(Color(0xFF6E9C65), Color(0xFF17382E), Color(0xFFB97959)),
+        listOf(Color(0xFFE2A65B), Color(0xFF34252A), Color(0xFFE8B994)),
+        listOf(Color(0xFF2B9BC4), Color(0xFF202A3D), Color(0xFFC98F70)),
+        listOf(Color(0xFF39A7B5), Color(0xFF202638), Color(0xFFE8B38E)),
+        listOf(Color(0xFFB84B68), Color(0xFF4B2339), Color(0xFFE8B79C)),
+        listOf(Color(0xFF8DAF4F), Color(0xFF24212A), Color(0xFFC98B69)),
+        listOf(Color(0xFFB88AD6), Color(0xFF4A354F), Color(0xFFEBC3A8)),
+        listOf(Color(0xFF39A58B), Color(0xFF29212B), Color(0xFFE5B18E)),
+        listOf(Color(0xFF55A9E8), Color(0xFF1D273A), Color(0xFFBD886B)),
+        listOf(Color(0xFFE18AAE), Color(0xFF6A3B59), Color(0xFFE9B99A)),
+        listOf(Color(0xFF4D79C8), Color(0xFF1E2638), Color(0xFFD29A78))
+    )
+    val colors = palettes[(index - 1).coerceIn(0, 15)]
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        drawRect(colors[0])
+        drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .19f, h * .58f), size = androidx.compose.ui.geometry.Size(w * .62f, h * .58f))
+        if (index == 4 || index == 15) {
+            drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .16f, h * .08f), size = androidx.compose.ui.geometry.Size(w * .68f, h * .91f))
+        } else {
+            drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .22f, h * .10f), size = androidx.compose.ui.geometry.Size(w * .56f, h * .56f))
+        }
+        drawRoundRect(colors[2], topLeft = androidx.compose.ui.geometry.Offset(w * .40f, h * .48f), size = androidx.compose.ui.geometry.Size(w * .20f, h * .20f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .06f))
+        drawOval(colors[2], topLeft = androidx.compose.ui.geometry.Offset(w * .29f, h * .20f), size = androidx.compose.ui.geometry.Size(w * .42f, h * .43f))
+        drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .27f, h * .14f), size = androidx.compose.ui.geometry.Size(w * .46f, h * .20f))
+        if (index % 4 == 0 || index == 15) {
+            drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .18f, h * .20f), size = androidx.compose.ui.geometry.Size(w * .64f, h * .75f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * .10f))
+        }
+        drawCircle(Color(0xFF241D24), w * .025f, androidx.compose.ui.geometry.Offset(w * .42f, h * .39f))
+        drawCircle(Color(0xFF241D24), w * .025f, androidx.compose.ui.geometry.Offset(w * .58f, h * .39f))
+        drawLine(Color(0xFF9C5B52), androidx.compose.ui.geometry.Offset(w * .46f, h * .51f), androidx.compose.ui.geometry.Offset(w * .54f, h * .51f), strokeWidth = w * .018f)
+        drawArc(Color(0xFF9D4F57), 10f, 160f, false, androidx.compose.ui.geometry.Offset(w * .43f, h * .50f), androidx.compose.ui.geometry.Size(w * .14f, h * .07f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * .018f))
+    }
+}
+
+@Composable
 private fun ProfileSetupScreen(
     fg: Color, muted: Color, panel: Color, saving: Boolean, saveError: String,
     verificationStatuses: Map<String, String>, verificationMessage: String,
@@ -802,6 +852,7 @@ private fun ProfileSetupScreen(
     var gender by remember { mutableStateOf("Prefer not to say") }
     var birthDate by remember { mutableStateOf<java.util.Calendar?>(null) }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedPreset by remember { mutableIntStateOf(1) }
     var genderExpanded by remember { mutableStateOf(false) }
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     val genderOptions = listOf("Woman", "Man", "Non-binary", "Prefer not to say")
@@ -821,12 +872,28 @@ private fun ProfileSetupScreen(
         Text("Choose how people see you in Discover.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarView("", name.ifBlank { "Nexa" }, 76.dp, localUri = avatarUri, gender = gender)
+            AvatarView(if (avatarUri == null) "nexa-avatar://$selectedPreset" else "", name.ifBlank { "Nexa" }, 76.dp, localUri = avatarUri, gender = gender)
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("Your avatar", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("Choose a photo or use your profile initials.", color = Muted, fontSize = 11.sp)
-                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Choose avatar" else "Change avatar") }
+                Text("Select a Nexa avatar or use your own photo.", color = Muted, fontSize = 11.sp)
+                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Upload your photo" else "Change photo") }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Choose an avatar", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(9.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            (1..16).toList().chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { avatarId ->
+                        Box(Modifier.size(66.dp).clip(CircleShape)
+                            .then(if (avatarUri == null && selectedPreset == avatarId) Modifier.padding(2.dp).background(Aqua, CircleShape).padding(3.dp) else Modifier)
+                            .clickable { avatarUri = null; selectedPreset = avatarId }) {
+                            NexaPresetAvatar(avatarId, Modifier.fillMaxSize().clip(CircleShape))
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(22.dp))
