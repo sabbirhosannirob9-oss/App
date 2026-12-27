@@ -121,7 +121,7 @@ object NexaAuth {
     fun upsertProfile(context: Context, displayName: String, about: String, gender: String, age: Int, avatarUrl: String, discoverable: Boolean = true, countryCode: String = "", countryName: String = "") {
         val token = accessToken(context)
         val id = userId(context)
-        if (token.isBlank() || id.isBlank()) return
+        if (token.isBlank() || id.isBlank()) throw IOException("Sign in again before saving your profile")
         val row = org.json.JSONArray().put(JSONObject().put("id", id)
             .put("display_name", displayName.take(32)).put("about", about.take(100))
             .put("gender", gender).put("age", age).put("avatar_url", avatarUrl)
