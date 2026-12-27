@@ -11,7 +11,7 @@ test("two registered peers discover and connect without call signaling", async (
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, NODE_ENV: "test", PORT: String(port) },
-    stdio: "ignore"
+    stdio: "inherit"
   });
   const sockets = [];
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -118,7 +118,7 @@ test("production signaling authenticates Supabase sessions and rejects spoofed p
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, NODE_ENV: "production", PORT: String(port),
       SUPABASE_URL: "http://127.0.0.1:" + authPort, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
-    stdio: "ignore"
+    stdio: "inherit"
   });
   const sockets = [];
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -174,7 +174,7 @@ test("LibreTranslate is configured without a Google API key and rejects unauthen
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, NODE_ENV: "test", PORT: String(port), GOOGLE_TRANSLATE_API_KEY: "" },
-    stdio: "ignore"
+    stdio: "inherit"
   });
   try {
     let health = null;
@@ -246,7 +246,7 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, NODE_ENV: "test", PORT: String(port), SUPABASE_URL: "http://127.0.0.1:" + storePort, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
-    stdio: "ignore"
+    stdio: "inherit"
   });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const waitFor = (ws, type) => new Promise((resolve, reject) => {
