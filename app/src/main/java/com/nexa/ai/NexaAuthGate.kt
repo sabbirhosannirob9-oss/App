@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
 import java.util.concurrent.Executors
 
 @Composable
-fun NexaAuthGate(content: @Composable () -> Unit) {
+fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
     val context = LocalContext.current
     var signedIn by remember { mutableStateOf(NexaAuth.isSignedIn(context)) }
     var email by remember { mutableStateOf(NexaAuth.email(context)) }
@@ -44,7 +44,11 @@ fun NexaAuthGate(content: @Composable () -> Unit) {
         if (!signedIn && NexaAuth.refreshToken(context).isNotBlank()) {
             executor.execute { val restored = NexaAuth.refresh(context); handler.post { signedIn = restored } }
         }
-        (context as? MainActivity)?.authCallback?.let { callback ->
+    }
+    LaunchedEffect(MainActivity.pendingAuthCallback) {
+        val callback = MainActivity.pendingAuthCallback
+        if (callback != null) {
+            MainActivity.pendingAuthCallback = null
             executor.execute {
                 val result = runCatching { NexaAuth.acceptOAuthCallback(context, callback) }
                     .getOrElse { NexaAuthResult(false, it.message ?: "Google sign-in failed") }
@@ -53,7 +57,7 @@ fun NexaAuthGate(content: @Composable () -> Unit) {
         }
     }
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
-    if (signedIn) { content(); return }
+    if (signedIn) { content { NexaAuth.signOut(context); signedIn = false }; return }
 
     val bg = Color(0xFF080D17)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17243A), bg, Color(0xFF060910))))) {
