@@ -154,6 +154,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var profileAge by remember { mutableIntStateOf(LocalProfile.age(context)) }
     var profileAvatar by remember { mutableStateOf(LocalProfile.avatar(context)) }
     var profileSaving by remember { mutableStateOf(false) }
+    var profileSaveError by remember { mutableStateOf("") }
     var online by remember { mutableStateOf(LocalProfile.isDiscoverable(context)) }
     var dark by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf("Discover") }
@@ -481,8 +482,14 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 fg = fg, muted = secondary, dark = dark
             ) else ProfileSetupScreen(
                 fg = fg, muted = secondary, panel = panel, saving = profileSaving,
+                saveError = profileSaveError,
+                verificationStatuses = verificationStatuses,
+                verificationMessage = verificationMessage,
+                onGenderVerification = { genderEvidencePicker.launch("image/*") },
+                onLocationVerification = { locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                 onBack = { onboardingStep = 2 },
                 onSave = { name, about, gender, age, avatarUri ->
+                    profileSaveError = ""
                     profileSaving = true
                     Thread {
                         val result = runCatching {
@@ -497,7 +504,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 profileName = name.trim(); profileAbout = about.trim()
                                 profileGender = gender; profileAge = age; profileAvatar = avatarUrl
                                 profileReady = true
-                            }
+                            }.onFailure { profileSaveError = it.message ?: "Could not save your profile. Please try again." }
                         }
                     }.start()
                 }
@@ -753,17 +760,29 @@ private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, f
 
 @Composable
 private fun ProfileSetupScreen(
-    fg: Color, muted: Color, panel: Color, saving: Boolean, onBack: () -> Unit,
-    onSave: (String, String, String, Int, Uri?) -> Unit
+    fg: Color, muted: Color, panel: Color, saving: Boolean, saveError: String,
+    verificationStatuses: Map<String, String>, verificationMessage: String,
+    onGenderVerification: () -> Unit, onLocationVerification: () -> Unit,
+    onBack: () -> Unit, onSave: (String, String, String, Int, Uri?) -> Unit
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var about by remember { mutableStateOf("") }
     var gender by remember { mutableStateOf("Prefer not to say") }
-    var ageText by remember { mutableStateOf("") }
+    var birthDate by remember { mutableStateOf<java.util.Calendar?>(null) }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     val genderOptions = listOf("Woman", "Man", "Non-binary", "Prefer not to say")
+    val age = birthDate?.let { dob ->
+        val today = java.util.Calendar.getInstance()
+        var years = today.get(java.util.Calendar.YEAR) - dob.get(java.util.Calendar.YEAR)
+        if (today.get(java.util.Calendar.DAY_OF_YEAR) < dob.get(java.util.Calendar.DAY_OF_YEAR)) years--
+        years
+    }
+    val dateLabel = birthDate?.let {
+        java.text.SimpleDateFormat("dd MMMM yyyy", Locale.getDefault()).format(it.time)
+    } ?: "Select your date of birth"
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(24.dp)) {
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
         Spacer(Modifier.height(20.dp))
@@ -795,24 +814,61 @@ private fun ProfileSetupScreen(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("Age", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(value = ageText, onValueChange = { ageText = it.filter(Char::isDigit).take(2) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Your age") })
-        Spacer(Modifier.height(14.dp))
+        Text("Date of birth *", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedButton(onClick = {
+            val initial = java.util.Calendar.getInstance().apply { add(java.util.Calendar.YEAR, -18) }
+            val selected = birthDate ?: initial
+            val picker = android.app.DatePickerDialog(context, { _, year, month, day ->
+                birthDate = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.YEAR, year)
+                    set(java.util.Calendar.MONTH, month)
+                    set(java.util.Calendar.DAY_OF_MONTH, day)
+                }
+            }, selected.get(java.util.Calendar.YEAR), selected.get(java.util.Calendar.MONTH), selected.get(java.util.Calendar.DAY_OF_MONTH))
+            picker.datePicker.maxDate = System.currentTimeMillis()
+            picker.show()
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.CalendarMonth, null)
+            Text(dateLabel, Modifier.weight(1f), textAlign = TextAlign.Start)
+            Icon(Icons.Default.ExpandMore, null)
+        }
+        if (age != null) Text(if (age >= 18) "Age: $age years" else "You must be at least 18 years old.",
+            color = if (age >= 18) Muted else Color(0xFFFF9A9A), fontSize = 11.sp)
+        Spacer(Modifier.height(16.dp))
+        Text("Verification", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Requests are reviewed before a verified badge is shown.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Badge, null, tint = Aqua)
+            Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                Text("Gender verification", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Status: " + (verificationStatuses["gender"] ?: "Not submitted"), color = Muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = onGenderVerification, enabled = verificationStatuses["gender"] != "pending") { Text("Submit") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.LocationOn, null, tint = Aqua)
+            Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                Text("Location verification", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Status: " + (verificationStatuses["location"] ?: "Not submitted"), color = Muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
+        }
+        if (verificationMessage.isNotBlank()) Text(verificationMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+        Spacer(Modifier.height(16.dp))
         Text("About (optional)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(value = about, onValueChange = { about = it.take(100) },
-            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3, placeholder = { Text("A little about you…") })
+        OutlinedTextField(value = about, onValueChange = { about = it.take(100) }, modifier = Modifier.fillMaxWidth(),
+            minLines = 2, maxLines = 3, placeholder = { Text("A little about you…") })
+        if (saveError.isNotBlank()) Text(saveError, color = Color(0xFFFF9A9A), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(24.dp))
         Button(onClick = {
-            val age = ageText.toIntOrNull()
             if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
-        }, enabled = name.isNotBlank() && ageText.toIntOrNull()?.let { it in 18..99 } == true && !saving,
+        }, enabled = name.isNotBlank() && age != null && age in 18..99 && !saving,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
             else Text("Continue to Nexa", fontWeight = FontWeight.Bold)
         }
-        if (ageText.isNotBlank() && ageText.toIntOrNull()?.let { it in 18..99 } != true)
-            Text("You must be at least 18 years old.", color = Color(0xFFFF9A9A), fontSize = 11.sp)
     }
 }
 
