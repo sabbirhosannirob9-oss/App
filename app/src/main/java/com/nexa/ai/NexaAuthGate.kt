@@ -86,8 +86,6 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
                 Text("New People. New Stories.", color = Color(0xFFB9A9D8), fontSize = 12.sp)
             }
         } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 25.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 25.dp, vertical = 36.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFFB45CFF), Color(0xFF742BFF))), RoundedCornerShape(15.dp)), Alignment.Center) {
                 Text("N", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
             }
