@@ -15,5 +15,7 @@ services:
         value: https://msiahxrnavuzyshyhlsm.supabase.co
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      - key: GOOGLE_TRANSLATE_API_KEY
+      - key: LIBRETRANSLATE_URL
+        value: https://translate.argosopentech.com/translate
+      - key: LIBRETRANSLATE_API_KEY
         sync: false
