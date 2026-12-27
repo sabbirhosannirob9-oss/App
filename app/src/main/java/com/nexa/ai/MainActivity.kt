@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.URL
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -278,7 +279,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     // through the full Settings app.
                     runCatching {
                         val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            Intent(Settings.Panel.ACTION_LOCATION)
+                            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                         } else {
                             Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                         }
@@ -533,7 +534,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 saveError = profileSaveError,
                 verificationStatuses = verificationStatuses,
                 verificationMessage = verificationMessage,
-                onGenderVerification = { genderEvidencePicker.launch("image/*") },
+                onGenderVerification = { genderEvidencePicker.launch(null) },
                 onLocationVerification = { locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                 onBack = { onboardingStep = 2 },
                 onSave = { name, about, gender, age, avatarUri, selectedPreset ->
