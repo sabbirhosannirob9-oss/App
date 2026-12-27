@@ -18,7 +18,8 @@ class WebRtcCallManager(
     private val onRemoteVideo: (VideoTrack?) -> Unit,
     private val onDataMessage: (String) -> Unit = {},
     private val onFileReceived: (String, String, ByteArray) -> Unit = { _, _, _ -> },
-    private val dataOnly: Boolean = false
+    private val dataOnly: Boolean = false,
+    private val iceServers: List<PeerConnection.IceServer> = emptyList()
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -50,11 +51,12 @@ class WebRtcCallManager(
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
 
-        val iceServers = listOf(
+        val fallbackIceServers = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
             PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
         )
-        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+        val config = PeerConnection.RTCConfiguration(if (iceServers.isNotEmpty()) iceServers else fallbackIceServers).apply {
+            iceTransportsType = PeerConnection.IceTransportsType.ALL
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
