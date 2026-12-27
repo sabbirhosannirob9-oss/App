@@ -494,7 +494,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     )
                 } else when (tab) {
                      "Chats" -> InboxScreen(
-                        contacts = contacts, messages = liveMessages.mapValues { it.value.toList() }, fg = fg, muted = secondary,
+                        contacts = contacts, messages = liveMessages.mapValues { it.value.toList() }, fg = fg, muted = secondary, panel = panel,
                         onOpen = { selectedContact = it }, padding = padding
                     )
                     "Connections" -> ConnectionsScreen(
