@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Build
+import android.net.Uri
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -94,18 +95,25 @@ private object LocalProfile {
 }
 
 class MainActivity : ComponentActivity() {
+    companion object { var pendingAuthCallback by mutableStateOf<Uri?>(null) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingAuthCallback = intent?.data
         NexaAlerts.ensureChannels(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
         }
-        setContent { NexaConnectApp() }
+        setContent { NexaAuthGate { onSignedOut -> NexaMainApp(onSignedOut) } }
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingAuthCallback = intent.data
     }
 }
 
 @Composable
-private fun NexaConnectApp() {
+private fun NexaMainApp(onSignedOut: () -> Unit) {
     val context = LocalContext.current
     var profileReady by remember { mutableStateOf(LocalProfile.isReady(context)) }
     var profileName by remember { mutableStateOf(LocalProfile.name(context)) }
@@ -475,7 +483,7 @@ private fun NexaConnectApp() {
                         onOpen = { selectedContact = it }, padding = padding
                     )
                     "Profile" -> ProfileScreen(
-                        name = profileName, about = profileAbout, online = online,
+                        name = profileName, about = profileAbout, online = online, onSignedOut = onSignedOut,
                         dark = dark, fg = fg, muted = secondary, panel = panel,
                         onOnlineChange = { online = it },
                         onDarkChange = { dark = it },
@@ -566,7 +574,7 @@ private fun ProfileSetupScreen(
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
         Spacer(Modifier.height(26.dp))
         Text("Create your profile", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("One-time setup. No password, no OTP.", color = Muted, fontSize = 12.sp)
+        Text("Your account is secured with email or Google sign-in.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(30.dp))
         Box(Modifier.size(82.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))),
             Alignment.Center) {
@@ -930,6 +938,7 @@ private fun CallActionButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 @Composable
 private fun ProfileScreen(
     name: String, about: String, online: Boolean, dark: Boolean, fg: Color, muted: Color,
+    onSignedOut: () -> Unit,
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
     onSave: (String, String) -> Unit, padding: PaddingValues
@@ -1059,6 +1068,37 @@ private fun ProfileScreen(
         }
         Text("Each sound has its own setting. Android may keep an older notification channel preference until the app's notification channel settings are refreshed.", color = muted, fontSize = 10.sp)
         Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("Account", color = fg, fontWeight = FontWeight.Bold)
+        Text("Signed in as " + NexaAuth.email(context), color = muted, fontSize = 11.sp)
+        var showDeleteConfirm by remember { mutableStateOf(false) }
+        var accountBusy by remember { mutableStateOf(false) }
+        var accountMessage by remember { mutableStateOf("") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onSignedOut, modifier = Modifier.weight(1f), enabled = !accountBusy) { Text("Sign out") }
+            Button(onClick = { showDeleteConfirm = true }, modifier = Modifier.weight(1f), enabled = !accountBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB83245))) { Text("Delete account") }
+        }
+        if (accountMessage.isNotBlank()) Text(accountMessage, color = Color(0xFFFF9A9A), fontSize = 11.sp)
+        if (showDeleteConfirm) AlertDialog(
+            onDismissRequest = { if (!accountBusy) showDeleteConfirm = false },
+            title = { Text("Delete Nexa account?") },
+            text = { Text("This permanently deletes your Nexa login and cloud profile. This action cannot be undone. Your local contacts will also be cleared.") },
+            confirmButton = {
+                TextButton(enabled = !accountBusy, onClick = {
+                    accountBusy = true
+                    Thread {
+                        val result = runCatching { NexaAuth.deleteAccount(context) }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            accountBusy = false
+                            if (result.isSuccess) { showDeleteConfirm = false; onSignedOut() }
+                            else accountMessage = result.exceptionOrNull()?.message ?: "Account deletion failed"
+                        }
+                    }.start()
+                }) { Text(if (accountBusy) "Deleting…" else "Delete permanently", color = Color(0xFFB83245)) }
+            },
+            dismissButton = { TextButton(enabled = !accountBusy, onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
+        )
         Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text("Only your profile and connected contact names are saved locally. Chat messages, images, voice notes and call history are not stored. Clearing app data or uninstalling removes your local profile and contacts.",
