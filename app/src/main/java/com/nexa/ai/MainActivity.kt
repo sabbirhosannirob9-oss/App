@@ -211,11 +211,14 @@ private fun NexaConnectApp() {
                         } else {
                             incomingOffer = peer to payload
                             callStatus = "Incoming call"
+                            NexaAlerts.post(context, "calls", "Incoming call", peer.name)
+                            NexaAlerts.startCallTone(context)
                         }
                     }
                     "answer" -> { NexaAlerts.stopCallTone(); event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) } }
                     "ice" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.addRemoteIce(it) }
                     "bye" -> {
+                        NexaAlerts.stopCallTone()
                         callManagerRef[0]?.close()
                         callManagerRef[0] = null
                         activeCall = null
