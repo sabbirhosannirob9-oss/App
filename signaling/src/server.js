@@ -9,7 +9,6 @@ const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const AWAY_DISCOVER_GRACE_MS = 2 * 60 * 1000;
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
   "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing"
@@ -102,7 +101,7 @@ function publicProfile(user) {
 }
 function visibleUsers(exceptId = "") {
   return [...onlineUsers.values()]
-    .filter(user => user.profile.id !== exceptId && (user.status === "online" || (user.status === "away" && Date.now() - user.awaySince < AWAY_DISCOVER_GRACE_MS)))
+    .filter(user => user.profile.id !== exceptId && user.status === "online")
     .map(user => ({ ...publicProfile(user), status: user.status }));
 }
 function broadcastPresence() {
