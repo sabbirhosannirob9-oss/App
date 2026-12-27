@@ -286,7 +286,8 @@ private fun ProfileSetupScreen(
 @Composable
 private fun ActiveScreen(
     name: String, online: Boolean, fg: Color, muted: Color, panel: Color,
-    padding: PaddingValues, onOnlineChange: (Boolean) -> Unit
+    padding: PaddingValues, users: List<Contact>, signalState: String,
+    onConnect: (Contact) -> Unit, onOnlineChange: (Boolean) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp),
@@ -295,7 +296,7 @@ private fun ActiveScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Discover", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Find people who are online now", color = muted, fontSize = 11.sp)
+                    Text("$signalState • Find people online", color = muted, fontSize = 11.sp)
                 }
                 Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp))
                     .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
@@ -320,18 +321,23 @@ private fun ActiveScreen(
                 placeholder = { Text("Search people") }, leadingIcon = { Icon(Icons.Default.Search, null) },
                 shape = RoundedCornerShape(16.dp))
         }
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(panel).padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(62.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
-                    Icon(Icons.Default.Explore, null, tint = Aqua, modifier = Modifier.size(31.dp))
+        if (users.isEmpty()) item {
+            EmptyState(if (online) "No one online yet" else "You are offline",
+                "Set the signaling server URL in Profile settings. People who are online will appear here.",
+                Icons.Default.Explore, fg, muted)
+        }
+        items(users.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) { user ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(panel).padding(13.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
+                    Text(user.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(if (online) "You're ready to connect" else "You're offline",
-                    color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.height(6.dp))
-                Text("Live people discovery will appear here when the signaling service is deployed and connected. No demo users are shown.",
-                    color = muted, fontSize = 11.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+                Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                    Text(user.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(user.about.ifBlank { "Online now" }, color = Aqua, fontSize = 10.sp, maxLines = 1)
+                }
+                Button(onClick = { onConnect(user) }, shape = RoundedCornerShape(13.dp),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) { Text("Connect", fontSize = 11.sp) }
             }
         }
         item {
@@ -351,13 +357,25 @@ private fun ActiveScreen(
 
 @Composable
 private fun ConnectionsScreen(
-    contacts: List<Contact>, fg: Color, muted: Color, panel: Color,
+    contacts: List<Contact>, requests: List<Pair<String, Contact>>, fg: Color, muted: Color, panel: Color,
+    onAccept: (Pair<String, Contact>) -> Unit, onReject: (Pair<String, Contact>) -> Unit,
     onOpen: (Contact) -> Unit, onRemove: (Contact) -> Unit, padding: PaddingValues
 ) {
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("Connections", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("People you have connected with", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
+        if (requests.isNotEmpty()) {
+            Text("Requests (${requests.size})", color = fg, fontWeight = FontWeight.Bold)
+            requests.forEach { request ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(request.second.name, color = fg, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onReject(request) }) { Text("Reject", color = muted) }
+                    Button(onClick = { onAccept(request) }) { Text("Accept") }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         if (contacts.isEmpty()) EmptyState("No connections yet", "When you connect with someone, their profile will stay in this list on this device.", Icons.Default.PeopleAlt, fg, muted)
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             items(contacts, key = { it.id }) { contact ->
@@ -406,9 +424,12 @@ private fun ContactRow(
 }
 
 @Composable
-private fun ChatScreen(contact: Contact, fg: Color, muted: Color, panel: Color, onBack: () -> Unit) {
+private fun ChatScreen(
+    contact: Contact, fg: Color, muted: Color, panel: Color,
+    messages: androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>,
+    onSend: (String) -> Unit, onBack: () -> Unit
+) {
     var draft by remember { mutableStateOf("") }
-    val messages = remember { mutableStateListOf<ChatMessage>() }
     Column(Modifier.fillMaxSize().background(Ink)) {
         Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 7.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -428,7 +449,7 @@ private fun ChatScreen(contact: Contact, fg: Color, muted: Color, panel: Color, 
             Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(10.dp))
             Text("Temporary chat", color = fg, fontWeight = FontWeight.Bold)
-            Text("Messages in this preview stay in memory only.\nP2P transport is not connected yet.",
+            Text("Live messages are relayed temporarily. Nothing is saved.",
                 color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
             if (messages.isNotEmpty()) {
                 messages.forEach { msg ->
@@ -442,7 +463,7 @@ private fun ChatScreen(contact: Contact, fg: Color, muted: Color, panel: Color, 
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                 placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
             IconButton(onClick = {
-                if (draft.isNotBlank()) { messages.add(ChatMessage(draft.trim(), true)); draft = "" }
+                if (draft.isNotBlank()) { onSend(draft.trim()); draft = "" }
             }) { Icon(Icons.Default.Send, null, tint = Aqua) }
         }
     }
@@ -452,6 +473,7 @@ private fun ChatScreen(contact: Contact, fg: Color, muted: Color, panel: Color, 
 private fun ProfileScreen(
     name: String, about: String, online: Boolean, dark: Boolean, fg: Color, muted: Color,
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
+    serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
     onSave: (String, String) -> Unit, padding: PaddingValues
 ) {
     var editName by remember(name) { mutableStateOf(name) }
@@ -489,6 +511,13 @@ private fun ProfileScreen(
             Switch(checked = dark, onCheckedChange = onDarkChange)
         }
         Spacer(Modifier.height(18.dp))
+        Text("Connection server", color = fg, fontWeight = FontWeight.Bold)
+        Text(signalState, color = muted, fontSize = 11.sp)
+        OutlinedTextField(value = serverUrl, onValueChange = onServerUrlChange,
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("WebSocket URL (wss://)") }, placeholder = { Text("wss://your-server.example/signal") })
+        TextButton(onClick = onDisconnect) { Text("Disconnect from server") }
+        Spacer(Modifier.height(8.dp))
         Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text("Only your profile and connected contact names are saved locally. Chat messages, images, voice notes and call history are not stored. Clearing app data or uninstalling removes your local profile and contacts.",
