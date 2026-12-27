@@ -1092,12 +1092,27 @@ private fun ProfileScreen(
     var editAge by remember(age) { mutableStateOf(age.toString()) }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
+    var showFaceVerification by remember { mutableStateOf(false) }
+    if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
         Text("Verification center", color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text("Badges appear only after a moderator approves your request.", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFF202044), Color(0xFF142B3D)))).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF9B6CFF).copy(alpha = .18f)), Alignment.Center) {
+                Icon(Icons.Default.Face, null, tint = Color(0xFFB99AFF), modifier = Modifier.size(25.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                Text("Face identity check", color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Reference photo + live camera challenge", color = muted, fontSize = 10.sp)
+                Text("Status: " + (if (verificationStatuses["face"] == "approved") "Verified" else "Not verified"), color = if (verificationStatuses["face"] == "approved") Aqua else muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = { showFaceVerification = true }) { Text("Start", color = Color(0xFFB99AFF)) }
+        }
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Badge, null, tint = Aqua)
