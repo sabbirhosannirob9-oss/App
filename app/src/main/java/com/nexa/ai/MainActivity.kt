@@ -928,17 +928,35 @@ private fun ConnectionsScreen(
 
 @Composable
 private fun InboxScreen(
-    contacts: List<Contact>, fg: Color, muted: Color, panel: Color,
+    contacts: List<Contact>, messages: Map<String, List<ChatMessage>>, fg: Color, muted: Color, panel: Color,
     onOpen: (Contact) -> Unit, padding: PaddingValues
 ) {
+    var query by remember { mutableStateOf("") }
+    val filteredContacts = contacts.filter { it.name.contains(query, true) || it.about.contains(query, true) ||
+        messages[it.id]?.lastOrNull()?.body?.contains(query, true) == true }
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("Inbox", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Your connected people, without chat history", color = muted, fontSize = 11.sp)
-        Spacer(Modifier.height(18.dp))
-        if (contacts.isEmpty()) EmptyState("Your inbox is waiting", "People you connect with will appear here. Their names remain on this phone; messages are never saved.", Icons.Default.ChatBubbleOutline, fg, muted)
+        Text("Temporary conversations · messages expire after 12 hours", color = muted, fontSize = 11.sp)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search people or recent messages") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+            singleLine = true, shape = RoundedCornerShape(16.dp))
+        Spacer(Modifier.height(12.dp))
+        if (contacts.isEmpty()) EmptyState("Your inbox is waiting", "People you connect with will appear here. Their names remain on this phone; message history expires from the server after 12 hours.", Icons.Default.ChatBubbleOutline, fg, muted)
+        else if (filteredContacts.isEmpty()) EmptyState("No matches", "Try another name or message keyword.", Icons.Default.Search, fg, muted)
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            items(contacts, key = { it.id }) { contact ->
-                ContactRow(contact, fg, muted, panel, onOpen) { }
+            items(filteredContacts, key = { it.id }) { contact ->
+                val lastMessage = messages[contact.id]?.lastOrNull()
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel)
+                    .clickable { onOpen(contact) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AvatarView(contact.avatarUrl, contact.name, 46.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(lastMessage?.body?.ifBlank { "Attachment" } ?: contact.about.ifBlank { "Open temporary chat" },
+                            color = muted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = muted)
+                }
             }
         }
     }
