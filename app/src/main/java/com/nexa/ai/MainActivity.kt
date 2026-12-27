@@ -194,6 +194,7 @@ private fun NexaConnectApp() {
                                         if (packet.optString("type") == "text") {
                                             liveMessages.getOrPut(peer.id) { mutableStateListOf() }
                                                 .add(ChatMessage(packet.optString("body"), false))
+                                            if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name, packet.optString("body"))
                                         }
                                     }
                                 } },
@@ -202,6 +203,7 @@ private fun NexaConnectApp() {
                                         .add(ChatMessage(if (mime.startsWith("audio/")) "Voice message" else name, false,
                                             if (mime.startsWith("image/")) bytes else null,
                                             if (mime.startsWith("audio/")) bytes else null))
+                                    if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name, if (mime.startsWith("audio/")) "Voice message" else "Photo")
                                 } },
                                 dataOnly = true
                             )
@@ -264,6 +266,7 @@ private fun NexaConnectApp() {
                 onFileReceived = { name, mime, bytes -> mainHandler.post {
                     liveMessages.getOrPut(peer.id) { mutableStateListOf() }
                         .add(ChatMessage(name, false, if (mime.startsWith("image/")) bytes else null))
+                    if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name, if (mime.startsWith("image/")) "Photo" else "New attachment")
                 } },
                 dataOnly = true
             )
