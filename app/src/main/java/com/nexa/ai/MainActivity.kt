@@ -162,9 +162,30 @@ private fun NexaConnectApp() {
                     }
                     "offer" -> {
                         val from = event.optString("from")
+                        val payload = event.optJSONObject("payload") ?: JSONObject()
                         val peer = contacts.firstOrNull { it.id == from } ?: Contact(from, "Connected person")
-                        incomingOffer = peer to (event.optJSONObject("payload") ?: JSONObject())
-                        callStatus = "Incoming call"
+                        if (payload.optString("mode") == "data") {
+                            val manager = WebRtcCallManager(context, peer.id, false,
+                                sendSignal = { type, to, body -> signalingRef[0]?.sendSignal(type, to, body) },
+                                onState = { state -> mainHandler.post { signalState = state } },
+                                onRemoteVideo = {},
+                                onDataMessage = { raw -> mainHandler.post {
+                                    runCatching { JSONObject(raw) }.getOrNull()?.let { packet ->
+                                        if (packet.optString("type") == "text") {
+                                            liveMessages.getOrPut(peer.id) { mutableStateListOf() }
+                                                .add(ChatMessage(packet.optString("body"), false))
+                                        }
+                                    }
+                                } },
+                                dataOnly = true
+                            )
+                            callManagerRef[0]?.close()
+                            callManagerRef[0] = manager
+                            manager.acceptOffer(payload)
+                        } else {
+                            incomingOffer = peer to payload
+                            callStatus = "Incoming call"
+                        }
                     }
                     "answer" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) }
                     "ice" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.addRemoteIce(it) }
@@ -195,6 +216,31 @@ private fun NexaConnectApp() {
     var onboardingStep by remember { mutableStateOf(0) }
 
     DisposableEffect(signaling) { onDispose { signaling.close(); callManagerRef[0]?.close() } }
+    LaunchedEffect(selectedContact?.id) {
+        val peer = selectedContact
+        if (peer != null && activeCall == null) {
+            callManagerRef[0]?.close()
+            val manager = WebRtcCallManager(context, peer.id, false,
+                sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
+                onState = { state -> mainHandler.post { signalState = state } },
+                onRemoteVideo = {},
+                onDataMessage = { raw -> mainHandler.post {
+                    runCatching { JSONObject(raw) }.getOrNull()?.let { packet ->
+                        if (packet.optString("type") == "text") {
+                            liveMessages.getOrPut(peer.id) { mutableStateListOf() }
+                                .add(ChatMessage(packet.optString("body"), false))
+                        }
+                    }
+                } },
+                dataOnly = true
+            )
+            callManagerRef[0] = manager
+            manager.createOffer()
+        } else if (peer == null && activeCall == null) {
+            callManagerRef[0]?.close()
+            callManagerRef[0] = null
+        }
+    }
     LaunchedEffect(profileReady, serverUrl, profileName, profileAbout) {
         if (profileReady && serverUrl.isNotBlank()) {
             LocalProfile.saveServerUrl(context, serverUrl)
@@ -313,6 +359,7 @@ private fun NexaConnectApp() {
                                 callPermissionLauncher.launch(missing.toTypedArray())
                             } else {
                                 val peer = selectedContact!!
+                                callManagerRef[0]?.close()
                                 callVideo = video; activeCall = peer
                                 val manager = WebRtcCallManager(context, peer.id, video,
                                     sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
@@ -324,8 +371,12 @@ private fun NexaConnectApp() {
                             }
                         },
                         onSend = { message ->
-                            signaling.sendChat(selectedContact!!.id, message)
-                            liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }.add(ChatMessage(message, true))
+                            val packet = JSONObject().put("type", "text").put("body", message).toString()
+                            if (callManagerRef[0]?.sendText(packet) == true) {
+                                liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }.add(ChatMessage(message, true))
+                            } else {
+                                signalState = "Peer connection is not ready. Try again."
+                            }
                         },
                         onBack = {
                             liveMessages[selectedContact!!.id]?.clear()
