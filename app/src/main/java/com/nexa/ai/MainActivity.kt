@@ -16,6 +16,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URL
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import android.media.MediaRecorder
 import android.location.LocationManager
@@ -828,46 +829,32 @@ private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, f
 
 @Composable
 private fun NexaPresetAvatar(index: Int, modifier: Modifier = Modifier) {
-    val palettes = listOf(
-        listOf(Color(0xFF1676B8), Color(0xFF202A46), Color(0xFFF0B68F)),
-        listOf(Color(0xFFE88FB2), Color(0xFF34243A), Color(0xFFE9B895)),
-        listOf(Color(0xFF6557C8), Color(0xFF20243A), Color(0xFFC98968)),
-        listOf(Color(0xFF55A77D), Color(0xFF171923), Color(0xFFE6B08D)),
-        listOf(Color(0xFF8A5BD0), Color(0xFF34223D), Color(0xFFF0C2A2)),
-        listOf(Color(0xFF6E9C65), Color(0xFF17382E), Color(0xFFB97959)),
-        listOf(Color(0xFFE2A65B), Color(0xFF34252A), Color(0xFFE8B994)),
-        listOf(Color(0xFF2B9BC4), Color(0xFF202A3D), Color(0xFFC98F70)),
-        listOf(Color(0xFF39A7B5), Color(0xFF202638), Color(0xFFE8B38E)),
-        listOf(Color(0xFFB84B68), Color(0xFF4B2339), Color(0xFFE8B79C)),
-        listOf(Color(0xFF8DAF4F), Color(0xFF24212A), Color(0xFFC98B69)),
-        listOf(Color(0xFFB88AD6), Color(0xFF4A354F), Color(0xFFEBC3A8)),
-        listOf(Color(0xFF39A58B), Color(0xFF29212B), Color(0xFFE5B18E)),
-        listOf(Color(0xFF55A9E8), Color(0xFF1D273A), Color(0xFFBD886B)),
-        listOf(Color(0xFFE18AAE), Color(0xFF6A3B59), Color(0xFFE9B99A)),
-        listOf(Color(0xFF4D79C8), Color(0xFF1E2638), Color(0xFFD29A78))
+    // These 16 bundled PNGs are the canonical Nexa profile avatar set.
+    val avatarResources = intArrayOf(
+        R.drawable.avatar_01_sunglasses_boy,
+        R.drawable.avatar_02_anime_boy,
+        R.drawable.avatar_03_headphone_girl,
+        R.drawable.avatar_04_moon_silhouette,
+        R.drawable.avatar_05_masked_hood,
+        R.drawable.avatar_06_blue_sunglasses_boy,
+        R.drawable.avatar_07_pink_headphone_girl,
+        R.drawable.avatar_08_gamer_boy,
+        R.drawable.avatar_09_white_hair_mask,
+        R.drawable.avatar_10_white_headphone_girl,
+        R.drawable.avatar_11_neon_crown,
+        R.drawable.avatar_12_purple_rose,
+        R.drawable.avatar_13_moonlit_tree,
+        R.drawable.avatar_14_neon_city,
+        R.drawable.avatar_15_astronaut,
+        R.drawable.avatar_16_purple_smoke
     )
-    val colors = palettes[(index - 1).coerceIn(0, 15)]
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        drawRect(colors[0])
-        drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .19f, h * .58f), size = androidx.compose.ui.geometry.Size(w * .62f, h * .58f))
-        if (index == 4 || index == 15) {
-            drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .16f, h * .08f), size = androidx.compose.ui.geometry.Size(w * .68f, h * .91f))
-        } else {
-            drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .22f, h * .10f), size = androidx.compose.ui.geometry.Size(w * .56f, h * .56f))
-        }
-        drawRoundRect(colors[2], topLeft = androidx.compose.ui.geometry.Offset(w * .40f, h * .48f), size = androidx.compose.ui.geometry.Size(w * .20f, h * .20f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * .06f))
-        drawOval(colors[2], topLeft = androidx.compose.ui.geometry.Offset(w * .29f, h * .20f), size = androidx.compose.ui.geometry.Size(w * .42f, h * .43f))
-        drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .27f, h * .14f), size = androidx.compose.ui.geometry.Size(w * .46f, h * .20f))
-        if (index % 4 == 0 || index == 15) {
-            drawOval(colors[1], topLeft = androidx.compose.ui.geometry.Offset(w * .18f, h * .20f), size = androidx.compose.ui.geometry.Size(w * .64f, h * .75f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * .10f))
-        }
-        drawCircle(Color(0xFF241D24), w * .025f, androidx.compose.ui.geometry.Offset(w * .42f, h * .39f))
-        drawCircle(Color(0xFF241D24), w * .025f, androidx.compose.ui.geometry.Offset(w * .58f, h * .39f))
-        drawLine(Color(0xFF9C5B52), androidx.compose.ui.geometry.Offset(w * .46f, h * .51f), androidx.compose.ui.geometry.Offset(w * .54f, h * .51f), strokeWidth = w * .018f)
-        drawArc(Color(0xFF9D4F57), 10f, 160f, false, androidx.compose.ui.geometry.Offset(w * .43f, h * .50f), androidx.compose.ui.geometry.Size(w * .14f, h * .07f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * .018f))
-    }
+    val resourceId = avatarResources[(index - 1).coerceIn(0, avatarResources.lastIndex)]
+    Image(
+        painter = painterResource(id = resourceId),
+        contentDescription = "Nexa avatar $index",
+        modifier = modifier,
+        contentScale = ContentScale.Crop
+    )
 }
 
 @Composable
