@@ -64,7 +64,7 @@ object NexaAuth {
         val data = request("/auth/v1/signup", "POST", JSONObject().put("email", email.trim()).put("password", password))
         val result = saveSession(context, data)
         if (result.success) return result
-        return NexaAuthResult(false, "Account created. Check your email to confirm, then sign in.")
+        return NexaAuthResult(true, "Account created. Check your email to confirm, then sign in.")
     }
 
     fun signIn(context: Context, email: String, password: String) =
