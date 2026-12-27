@@ -141,6 +141,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var callVideo by remember { mutableStateOf(false) }
     var microphoneOn by remember { mutableStateOf(true) }
     var cameraOn by remember { mutableStateOf(true) }
+    var speakerOn by remember { mutableStateOf(false) }
     var remoteVideoTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
     var queuedCall by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
     var queuedIncomingOffer by remember { mutableStateOf<Pair<Contact, JSONObject>?>(null) }
@@ -163,6 +164,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } }
             )
             callManagerRef[0] = manager
+            speakerOn = wantsVideo
+            manager.setSpeakerEnabled(wantsVideo)
             if (incoming != null) {
                 manager.acceptOffer(incoming.second)
                 incomingOffer = null
@@ -379,8 +382,12 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         contact = activeCall ?: incomingOffer!!.first,
                         incoming = incomingOffer != null && activeCall == null,
                         video = callVideo || (incomingOffer != null && incomingOffer!!.second.optString("mode") == "video"),
-                        status = callStatus, microphoneOn = microphoneOn, cameraOn = cameraOn,
+                        status = callStatus, microphoneOn = microphoneOn, cameraOn = cameraOn, speakerOn = speakerOn,
                         remoteTrack = remoteVideoTrack,
+                        onSpeaker = {
+                            speakerOn = !speakerOn
+                            callManagerRef[0]?.setSpeakerEnabled(speakerOn)
+                        },
                         onAttachRemoteRenderer = { renderer -> callManagerRef[0]?.attachRemoteRenderer(renderer) },
                         onAttachLocalRenderer = { renderer -> callManagerRef[0]?.attachLocalRenderer(renderer) },
                         onAccept = {
@@ -403,6 +410,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                         onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
                                         onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
                                     callManagerRef[0] = manager
+                                    speakerOn = wantsVideo
+                                    manager.setSpeakerEnabled(wantsVideo)
                                     manager.acceptOffer(pending.second)
                                     incomingOffer = null
                                 }
@@ -453,6 +462,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                     onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
                                     onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
                                 callManagerRef[0] = manager
+                                speakerOn = video
+                                manager.setSpeakerEnabled(video)
                                 signaling.sendSignal("call-state", peer.id, JSONObject().put("mode", if (video) "video" else "voice"))
                                 NexaAlerts.startRingbackTone(context)
                                 manager.createOffer()
@@ -789,8 +800,8 @@ private fun ChatScreen(
         }
     }
     LaunchedEffect(messages.size) { chatScroll.animateScrollTo(chatScroll.maxValue) }
-    Column(Modifier.fillMaxSize().background(Ink)) {
-        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 7.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10182A), Color(0xFF080D17), Color(0xFF11152A))))) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF1C2942), Color(0xFF171B35), Color(0xFF252047)))).padding(horizontal = 7.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = fg) }
             Box(Modifier.size(39.dp).clip(CircleShape).background(Panel2), Alignment.Center) { Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold) }
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -814,7 +825,7 @@ private fun ChatScreen(
                         Column(
                             Modifier.widthIn(max = 270.dp).clip(
                                 RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (msg.mine) 18.dp else 5.dp, bottomEnd = if (msg.mine) 5.dp else 18.dp)
-                            ).background(if (msg.mine) Color(0xFF365DCE) else Color(0xFF202B3B)).padding(9.dp)
+                            ).background(Brush.linearGradient(if (msg.mine) listOf(Color(0xFF6244D9), Color(0xFF365DCE)) else listOf(Color(0xFF26364B), Color(0xFF1A2638)))).padding(9.dp)
                         ) {
                             if (msg.voiceBytes != null) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -836,7 +847,7 @@ private fun ChatScreen(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF1B2940), Color(0xFF191B34)))).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Default.Add, null, tint = muted) }
             IconButton(onClick = {
                 if (recording) {
@@ -854,7 +865,8 @@ private fun ChatScreen(
 @Composable
 private fun CallScreen(
     contact: Contact, incoming: Boolean, video: Boolean, status: String,
-    microphoneOn: Boolean, cameraOn: Boolean, remoteTrack: org.webrtc.VideoTrack?,
+    microphoneOn: Boolean, cameraOn: Boolean, speakerOn: Boolean, remoteTrack: org.webrtc.VideoTrack?,
+    onSpeaker: () -> Unit,
     onAttachRemoteRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
     onAttachLocalRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
     onAccept: () -> Unit, onMute: () -> Unit, onCamera: () -> Unit, onEnd: () -> Unit
@@ -924,7 +936,9 @@ private fun CallScreen(
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CallActionButton(if (microphoneOn) Icons.Default.Mic else Icons.Default.MicOff, if (microphoneOn) "Mute" else "Unmute", !microphoneOn, onClick = onMute)
-                    if (video) { Spacer(Modifier.width(24.dp)); CallActionButton(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, if (cameraOn) "Camera on" else "Camera off", !cameraOn, onClick = onCamera) }
+                    Spacer(Modifier.width(18.dp))
+                    CallActionButton(if (speakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown, if (speakerOn) "Speaker" else "Earpiece", speakerOn, onClick = onSpeaker)
+                    if (video) { Spacer(Modifier.width(18.dp)); CallActionButton(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, if (cameraOn) "Camera on" else "Camera off", !cameraOn, onClick = onCamera) }
                     Spacer(Modifier.width(24.dp)); CallActionButton(Icons.Default.CallEnd, "End", true, danger = true, onClick = onEnd)
                 }
             }
