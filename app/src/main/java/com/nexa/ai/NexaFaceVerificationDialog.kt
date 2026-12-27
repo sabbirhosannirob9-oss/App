@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -67,6 +69,8 @@ internal fun NexaFaceVerificationDialog(
     var savedVerificationStatus by remember { mutableStateOf(context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).getString("face_verification_status", "not_started") ?: "not_started") }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var matchResultText by remember { mutableStateOf("Identity match: waiting") }
 
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -186,10 +190,10 @@ internal fun NexaFaceVerificationDialog(
                             NexaFaceLivenessAnalyzer { next ->
                                 Handler(Looper.getMainLooper()).post {
                                     faceState = next
-                                    if (next.challengePassed) {
+                                    if (next.challengePassed && stage != "result") {
                                         stage = "result"
                                         savedVerificationStatus = "pending_identity_match"
-                                        resultMessage = "Liveness check passed. Identity match is still pending; this is not a verified identity."
+                                        resultMessage = "Liveness passed. Capturing a fresh live frame for local identity matching…"
                                         context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE)
                                             .edit()
                                             .putString("face_liveness_status", "passed")
@@ -197,6 +201,68 @@ internal fun NexaFaceVerificationDialog(
                                             .putString("face_verification_status", savedVerificationStatus)
                                             .putLong("face_verification_updated_at", System.currentTimeMillis())
                                             .apply()
+                                        val capture = imageCapture
+                                        val reference = referenceBitmap
+                                        if (capture == null || reference == null) {
+                                            savedVerificationStatus = "failed"
+                                            matchResultText = "Identity match failed: camera capture unavailable"
+                                            resultMessage = matchResultText
+                                            context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
+                                                .putString("face_verification_status", "failed")
+                                                .putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
+                                        } else {
+                                            val photoFile = java.io.File(context.cacheDir, "nexa-live-face-${System.currentTimeMillis()}.jpg")
+                                            capture.takePicture(
+                                                ImageCapture.OutputFileOptions.Builder(photoFile).build(),
+                                                cameraExecutor,
+                                                object : ImageCapture.OnImageSavedCallback {
+                                                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                                        val live = BitmapFactory.decodeFile(photoFile.absolutePath)
+                                                        photoFile.delete()
+                                                        if (live == null) {
+                                                            Handler(Looper.getMainLooper()).post {
+                                                                savedVerificationStatus = "failed"
+                                                                matchResultText = "Identity match failed: live frame could not be read"
+                                                                resultMessage = matchResultText
+                                                            }
+                                                            return
+                                                        }
+                                                        runCatching {
+                                                            NexaMobileFaceMatcher(context).use { matcher -> matcher.compare(reference, live) }
+                                                        }.onSuccess { match ->
+                                                            Handler(Looper.getMainLooper()).post {
+                                                                savedVerificationStatus = if (match.matched) "verified" else "failed"
+                                                                matchResultText = if (match.matched) "Identity match: PASSED" else "Identity match: FAILED"
+                                                                resultMessage = "${matchResultText} • cosine ${"%.3f".format(match.cosineSimilarity)} • angle ${"%.1f".format(match.angleDegrees)}°"
+                                                                context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
+                                                                    .putString("face_verification_status", savedVerificationStatus)
+                                                                    .putLong("face_verification_updated_at", System.currentTimeMillis())
+                                                                    .putFloat("face_match_cosine", match.cosineSimilarity)
+                                                                    .apply()
+                                                            }
+                                                        }.onFailure { error ->
+                                                            Handler(Looper.getMainLooper()).post {
+                                                                savedVerificationStatus = "failed"
+                                                                matchResultText = "Identity match unavailable: ${error.message ?: "model error"}"
+                                                                resultMessage = matchResultText
+                                                                context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
+                                                                    .putString("face_verification_status", "failed")
+                                                                    .putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
+                                                            }
+                                                        }
+                                                        live.recycle()
+                                                    }
+                                                    override fun onError(exception: ImageCaptureException) {
+                                                        photoFile.delete()
+                                                        Handler(Looper.getMainLooper()).post {
+                                                            savedVerificationStatus = "failed"
+                                                            matchResultText = "Identity match failed: camera capture error"
+                                                            resultMessage = matchResultText
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -214,11 +280,11 @@ internal fun NexaFaceVerificationDialog(
                                         val provider = providerFuture.get()
                                         cameraProvider = provider
                                         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-                                        val analysis = ImageAnalysis.Builder()
+                                        val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()\n                                        imageCapture = capture\n                                        val analysis = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                             .build().also { it.setAnalyzer(cameraExecutor, analyzer) }
                                         provider.unbindAll()
-                                        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
+                                        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis, capture)
                                     }.onFailure { resultMessage = "Camera could not start. Check camera availability." }
                                 }, ContextCompat.getMainExecutor(ctx))
                                 previewView
@@ -234,7 +300,7 @@ internal fun NexaFaceVerificationDialog(
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (stage == "result") {
                             Spacer(Modifier.height(8.dp))
-                            Text("Identity match: NOT VERIFIED", color = Color(0xFFFFB454), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(matchResultText, color = if (savedVerificationStatus == "verified") Color(0xFF45D6A2) else Color(0xFFFFB454), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Text("Saved status: " + savedVerificationStatus, color = Color(0xFF9AAAC0), fontSize = 10.sp)
                         }
                     } else {
