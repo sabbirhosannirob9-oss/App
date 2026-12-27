@@ -7,6 +7,9 @@ import android.os.Looper
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.media.MediaRecorder
+import android.media.MediaPlayer
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,7 +50,7 @@ private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
 private data class Contact(val id: String, val name: String, val about: String = "")
-private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null)
+private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null)
 
 private object LocalProfile {
     private const val PREFS = "nexa_local_profile"
@@ -182,7 +185,9 @@ private fun NexaConnectApp() {
                                 } },
                                 onFileReceived = { name, mime, bytes -> mainHandler.post {
                                     liveMessages.getOrPut(peer.id) { mutableStateListOf() }
-                                        .add(ChatMessage(name, false, if (mime.startsWith("image/")) bytes else null))
+                                        .add(ChatMessage(if (mime.startsWith("audio/")) "Voice message" else name, false,
+                                            if (mime.startsWith("image/")) bytes else null,
+                                            if (mime.startsWith("audio/")) bytes else null))
                                 } },
                                 dataOnly = true
                             )
@@ -364,7 +369,9 @@ private fun NexaConnectApp() {
                         onSendFile = { name, mime, bytes ->
                             if (callManagerRef[0]?.sendFile(name, mime, bytes) == true) {
                                 liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }
-                                    .add(ChatMessage(name, true, if (mime.startsWith("image/")) bytes else null))
+                                    .add(ChatMessage(if (mime.startsWith("audio/")) "Voice message" else name, true,
+                                        if (mime.startsWith("image/")) bytes else null,
+                                        if (mime.startsWith("audio/")) bytes else null))
                             } else signalState = "Peer connection is not ready or file is too large"
                         },
                         onVoiceCall = { video ->
@@ -694,6 +701,27 @@ private fun ChatScreen(
 ) {
     val context = LocalContext.current
     var draft by remember { mutableStateOf("") }
+    var recording by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordFile by remember { mutableStateOf<File?>(null) }
+    val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching {
+                val file = File(context.cacheDir, "nexa-voice-${System.currentTimeMillis()}.m4a")
+                val media = MediaRecorder().apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(64000)
+                    setAudioSamplingRate(22050)
+                    setOutputFile(file.absolutePath)
+                    prepare()
+                    start()
+                }
+                recordFile = file; recorder = media; recording = true
+            }
+        }
+    }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: byteArrayOf()
@@ -726,7 +754,22 @@ private fun ChatScreen(
                 color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
             if (messages.isNotEmpty()) {
                 messages.forEach { msg ->
-                    if (msg.imageBytes != null) {
+                    if (msg.voiceBytes != null) {
+                        Button(onClick = {
+                            runCatching {
+                                val file = File(context.cacheDir, "nexa-play-${System.currentTimeMillis()}.m4a")
+                                file.writeBytes(msg.voiceBytes)
+                                val player = MediaPlayer().apply {
+                                    setDataSource(file.absolutePath)
+                                    setOnCompletionListener { it.release(); file.delete() }
+                                    prepare(); start()
+                                }
+                            }
+                        }, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Default.PlayArrow, null)
+                            Text("Voice message")
+                        }
+                    } else if (msg.imageBytes != null) {
                         val bitmap = remember(msg.imageBytes) { BitmapFactory.decodeByteArray(msg.imageBytes, 0, msg.imageBytes.size) }
                         if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = msg.body,
                             modifier = Modifier.padding(6.dp).widthIn(max = 250.dp).heightIn(max = 240.dp)
@@ -740,6 +783,20 @@ private fun ChatScreen(
         }
         Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Default.Add, null, tint = muted) }
+            IconButton(onClick = {
+                if (recording) {
+                    runCatching { recorder?.stop() }
+                    recorder?.release(); recorder = null; recording = false
+                    val file = recordFile
+                    if (file != null && file.exists()) {
+                        runCatching { val bytes = file.readBytes(); if (bytes.size <= 3 * 1024 * 1024) onSendFile("Voice message", "audio/mp4", bytes) }
+                        file.delete()
+                    }
+                    recordFile = null
+                } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                } else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }) { Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, null, tint = if (recording) Color(0xFFFF4058) else muted) }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                 placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
             IconButton(onClick = {
