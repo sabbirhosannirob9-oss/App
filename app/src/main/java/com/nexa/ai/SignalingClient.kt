@@ -24,14 +24,15 @@ class SignalingClient(
         .build()
     @Volatile private var socket: WebSocket? = null
 
-    fun connect(url: String, id: String, name: String, about: String) {
+    fun connect(url: String, id: String, name: String, about: String, accessToken: String) {
         close()
         if (!url.startsWith("wss://") && !url.startsWith("ws://")) {
             onState("Invalid signaling URL")
             return
         }
         onState("Connecting…")
-        val request = Request.Builder().url(url.trim()).build()
+        if (accessToken.isBlank()) { onState("Sign in again to connect securely"); return }
+        val request = Request.Builder().url(url.trim()).header("Authorization", "Bearer $accessToken").build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 onState("Connected")
