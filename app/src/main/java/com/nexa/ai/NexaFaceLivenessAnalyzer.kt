@@ -36,6 +36,7 @@ internal class NexaFaceLivenessAnalyzer(
     private val completed = AtomicBoolean(false)
     @Volatile private var closed = false
     @Volatile private var eyesWereClosed = false
+    @Volatile private var neutralHeadSeen = false
     @Volatile private var state = State(challenge = Challenge.values()[Random.nextInt(3)])
 
     init {
@@ -74,6 +75,7 @@ internal class NexaFaceLivenessAnalyzer(
         if (closed || completed.get()) return
         if (faces.size != 1) {
             eyesWereClosed = false
+            neutralHeadSeen = false
             publish(state.copy(faceDetected = false, faceCount = faces.size, message =
                 if (faces.isEmpty()) "No face detected. Move into the frame."
                 else "Only one face should be visible."))
@@ -94,8 +96,16 @@ internal class NexaFaceLivenessAnalyzer(
                     eyesWereClosed && openNow
                 }
             }
-            Challenge.TURN_LEFT -> face.headEulerAngleY < -18f
-            Challenge.TURN_RIGHT -> face.headEulerAngleY > 18f
+            Challenge.TURN_LEFT -> {
+                val yaw = face.headEulerAngleY
+                if (kotlin.math.abs(yaw) <= 10f) neutralHeadSeen = true
+                neutralHeadSeen && yaw < -18f
+            }
+            Challenge.TURN_RIGHT -> {
+                val yaw = face.headEulerAngleY
+                if (kotlin.math.abs(yaw) <= 10f) neutralHeadSeen = true
+                neutralHeadSeen && yaw > 18f
+            }
         }
 
         if (passed && completed.compareAndSet(false, true)) {
