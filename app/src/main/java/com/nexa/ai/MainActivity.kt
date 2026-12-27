@@ -920,19 +920,12 @@ private fun ActiveScreen(
                 else -> true
             } && (!verifiedOnly || (user.genderVerified && user.locationVerified))
     }
-    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp),
+    val listState = rememberLazyListState()
+    val scrollOffset = remember { derivedStateOf { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 220 } }
+    LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Discover", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Meet new people. Start a conversation.", color = muted, fontSize = 11.sp)
-                }
-                Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
-                    Icon(Icons.Default.Explore, null, tint = Ink)
-                }
-            }
+            CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, scrollOffset.value)
         }
         item {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(panel).padding(15.dp),
@@ -1035,9 +1028,9 @@ private fun ConnectionsScreen(
     onAccept: (Pair<String, Contact>) -> Unit, onReject: (Pair<String, Contact>) -> Unit,
     onOpen: (Contact) -> Unit, onRemove: (Contact) -> Unit, padding: PaddingValues
 ) {
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-        Text("Connections", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("People you have connected with", color = muted, fontSize = 11.sp)
+    val scrollState = rememberScrollState()
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(20.dp)) {
+        CollapsingPageHeader("Connections", "People you have connected with", Icons.Default.PeopleAlt, fg, muted, scrollState.value)
         Spacer(Modifier.height(18.dp))
         if (requests.isNotEmpty()) {
             Text("Requests (${requests.size})", color = fg, fontWeight = FontWeight.Bold)
@@ -1069,9 +1062,9 @@ private fun InboxScreen(
     var query by remember { mutableStateOf("") }
     val filteredContacts = contacts.filter { it.name.contains(query, true) || it.about.contains(query, true) ||
         messages[it.id]?.lastOrNull()?.body?.contains(query, true) == true }
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-        Text("Chats", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Temporary conversations · messages expire after 12 hours", color = muted, fontSize = 11.sp)
+    val scrollState = rememberScrollState()
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(20.dp)) {
+        CollapsingPageHeader("Chats", "Temporary conversations · messages expire after 12 hours", Icons.Default.ChatBubbleOutline, fg, muted, scrollState.value)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Search people or recent messages") }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -1280,8 +1273,9 @@ private fun ProfileScreen(
         return
     }
     if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
-    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    val profileScroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(profileScroll).padding(20.dp)) {
+        CollapsingPageHeader("Your profile", "Manage your account and privacy", Icons.Default.PersonOutline, fg, muted, profileScroll.value)
         Spacer(Modifier.height(14.dp))
         Text("Verification center", color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text("Badges appear only after a moderator approves your request.", color = muted, fontSize = 11.sp)
@@ -1482,7 +1476,14 @@ private fun EditAccountScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
-        OutlinedTextField(value = editName, onValueChange = { editName = it.take(32) }, modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        OutlinedTextField(value = editName, onValueChange = { editName = it.take(32) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Name") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = fg, unfocusedTextColor = fg, disabledTextColor = muted,
+                cursorColor = Aqua, focusedBorderColor = Aqua, unfocusedBorderColor = muted,
+                focusedLabelColor = Aqua, unfocusedLabelColor = muted,
+                focusedPlaceholderColor = muted, unfocusedPlaceholderColor = muted,
+                focusedContainerColor = panel, unfocusedContainerColor = panel
+            ))
         Spacer(Modifier.height(12.dp))
         Box {
             OutlinedButton(onClick = { genderExpanded = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1495,15 +1496,54 @@ private fun EditAccountScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(value = editAge, onValueChange = { editAge = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Age") }, singleLine = true)
+        OutlinedTextField(value = editAge, onValueChange = { editAge = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Age") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = fg, unfocusedTextColor = fg, disabledTextColor = muted,
+                cursorColor = Aqua, focusedBorderColor = Aqua, unfocusedBorderColor = muted,
+                focusedLabelColor = Aqua, unfocusedLabelColor = muted,
+                focusedPlaceholderColor = muted, unfocusedPlaceholderColor = muted,
+                focusedContainerColor = panel, unfocusedContainerColor = panel
+            ))
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(value = editAbout, onValueChange = { editAbout = it.take(100) }, modifier = Modifier.fillMaxWidth(), label = { Text("About") }, minLines = 2, maxLines = 3)
+        OutlinedTextField(value = editAbout, onValueChange = { editAbout = it.take(100) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("About") }, minLines = 2, maxLines = 3, colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = fg, unfocusedTextColor = fg, disabledTextColor = muted,
+                cursorColor = Aqua, focusedBorderColor = Aqua, unfocusedBorderColor = muted,
+                focusedLabelColor = Aqua, unfocusedLabelColor = muted,
+                focusedPlaceholderColor = muted, unfocusedPlaceholderColor = muted,
+                focusedContainerColor = panel, unfocusedContainerColor = panel
+            ))
         Spacer(Modifier.height(22.dp))
         Button(onClick = {
             val years = editAge.toIntOrNull()
             if (editName.isNotBlank() && years != null && years in 18..99) onSave(editName.trim(), editAbout.trim(), editGender, years, avatarUri)
         }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 18..99 } == true,
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Save changes") }
+    }
+}
+
+
+@Composable
+private fun CollapsingPageHeader(
+    title: String, subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    fg: Color, muted: Color, scrollOffset: Int
+) {
+    val progress = (scrollOffset / 150f).coerceIn(0f, 1f)
+    val headerHeight = 76.dp - (progress * 28f).dp
+    Column(Modifier.fillMaxWidth().height(headerHeight), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = fg, fontSize = 25.sp - (progress * 5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (progress < 0.85f) {
+                    Text(subtitle, color = muted, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+            Box(Modifier.size(42.dp - (progress * 7f).dp).clip(RoundedCornerShape(14.dp))
+                .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
+                Icon(icon, null, tint = Ink, modifier = Modifier.size(22.dp - (progress * 3f).dp))
+            }
+        }
     }
 }
 
