@@ -40,3 +40,58 @@ test("two peers join a room and exchange ephemeral offer/answer/ICE", async () =
     child.kill("SIGTERM");
   }
 });
+
+
+test("ephemeral profiles can request, accept, and relay chat without persistence", async () => {
+  const port = 20000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["src/server.js"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, PORT: String(port) },
+    stdio: "ignore"
+  });
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const waitFor = (ws, type) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for " + type)), 4000);
+    const handler = raw => {
+      const event = JSON.parse(raw.toString());
+      if (event.type === type) {
+        clearTimeout(timer);
+        ws.off("message", handler);
+        resolve(event);
+      }
+    };
+    ws.on("message", handler);
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 40 && !ready; i++) {
+      try { ready = (await fetch(`http://127.0.0.1:${port}/health`)).ok; }
+      catch { await delay(100); }
+    }
+    assert.equal(ready, true);
+    const a = new WebSocket(`ws://127.0.0.1:${port}/signal`);
+    const b = new WebSocket(`ws://127.0.0.1:${port}/signal`);
+    await Promise.all([once(a, "open"), once(b, "open")]);
+    const registeredA = waitFor(a, "registered");
+    const registeredB = waitFor(b, "registered");
+    a.send(JSON.stringify({ type: "register", profile: { id: "user-alpha-0001", name: "Alpha" } }));
+    b.send(JSON.stringify({ type: "register", profile: { id: "user-bravo-0002", name: "Bravo" } }));
+    await Promise.all([registeredA, registeredB]);
+    await delay(30);
+    const incoming = waitFor(b, "incoming-connect-request");
+    a.send(JSON.stringify({ type: "connect-request", to: "user-bravo-0002" }));
+    const request = await incoming;
+    const establishedA = waitFor(a, "connection-established");
+    const establishedB = waitFor(b, "connection-established");
+    await delay(30);
+    b.send(JSON.stringify({ type: "connect-response", requestId: request.requestId, accept: true }));
+    await Promise.all([establishedA, establishedB]);
+    const chat = waitFor(b, "chat");
+    await delay(30);
+    a.send(JSON.stringify({ type: "chat", to: "user-bravo-0002", payload: { text: "hello" } }));
+    assert.deepEqual(await chat, { type: "chat", from: "user-alpha-0001", payload: { text: "hello" } });
+    a.close(); b.close();
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
