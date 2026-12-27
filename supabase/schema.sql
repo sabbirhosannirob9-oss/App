@@ -17,6 +17,8 @@ alter table public.profiles add column if not exists age integer not null defaul
 alter table public.profiles add column if not exists is_discoverable boolean not null default true;
 alter table public.profiles add column if not exists gender_verified boolean not null default false;
 alter table public.profiles add column if not exists location_verified boolean not null default false;
+alter table public.profiles drop constraint if exists profiles_age_adult_check;
+alter table public.profiles add constraint profiles_age_adult_check check (age >= 18) not valid;
 
 -- Verification flags are moderator-controlled; ordinary users cannot set them.
 revoke update on public.profiles from authenticated;
