@@ -271,6 +271,12 @@ class WebRtcCallManager(
 
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack.setEnabled(enabled) }
     fun setCameraEnabled(enabled: Boolean) { videoTrack?.setEnabled(enabled) }
+    fun setSpeakerEnabled(enabled: Boolean) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = enabled
+        }
+    }
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
