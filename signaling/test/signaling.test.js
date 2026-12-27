@@ -48,6 +48,14 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     b.send(JSON.stringify({ type: "register", profile: { id: "peer-bravo-0002", name: "Bravo" } }));
     await Promise.all([registeredA, registeredB]);
     await delay(30);
+    const awayList = waitFor(a, "presence-list");
+    b.send(JSON.stringify({ type: "app-state", status: "away" }));
+    const listAfterAway = await awayList;
+    assert.equal(listAfterAway.users.some(user => user.id === "peer-bravo-0002" && user.status === "away"), true);
+    const onlineList = waitFor(a, "presence-list");
+    b.send(JSON.stringify({ type: "app-state", status: "online" }));
+    const listAfterReturn = await onlineList;
+    assert.equal(listAfterReturn.users.some(user => user.id === "peer-bravo-0002" && user.status === "online"), true);
 
     const incoming = waitFor(b, "incoming-connect-request");
     a.send(JSON.stringify({ type: "connect-request", to: "peer-bravo-0002" }));
