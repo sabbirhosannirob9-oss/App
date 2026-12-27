@@ -84,9 +84,14 @@ create table if not exists public.chat_messages (
   payload jsonb not null,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default (now() + interval '12 hours'),
+  status text not null default 'sent' check (status in ('sent','delivered','read')),
   constraint chat_messages_distinct_peers check (sender_id <> recipient_id),
   constraint chat_messages_max_retention check (expires_at <= created_at + interval '12 hours')
 );
+
+alter table public.chat_messages add column if not exists status text not null default 'sent';
+alter table public.chat_messages drop constraint if exists chat_messages_status_check;
+alter table public.chat_messages add constraint chat_messages_status_check check (status in ('sent','delivered','read'));
 
 create index if not exists chat_messages_pair_expiry_idx
   on public.chat_messages (sender_id, recipient_id, expires_at);
