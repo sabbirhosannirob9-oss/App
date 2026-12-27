@@ -4,8 +4,8 @@
         <item name="android:windowBackground">@drawable/nexa_launch_screen</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:statusBarColor">#080D17</item>
-        <item name="android:navigationBarColor">#080D17</item>
+        <item name="android:statusBarColor">#08051B</item>
+        <item name="android:navigationBarColor">#08051B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:colorAccent">#B45CFF</item>
