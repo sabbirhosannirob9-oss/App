@@ -186,7 +186,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             val manager = WebRtcCallManager(context, peer.id, wantsVideo,
                 sendSignal = { type, to, payload -> signalingRef[0]?.sendSignal(type, to, payload) },
                 onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
-                onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } }
+                onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } },
+                iceServers = rtcIceServers
             )
             callManagerRef[0] = manager
             speakerOn = wantsVideo
@@ -204,6 +205,22 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             onEvent = { event -> mainHandler.post {
                 when (event.optString("type")) {
                     "registered" -> {
+                        val servers = event.optJSONArray("iceServers") ?: JSONArray()
+                        val parsedServers = mutableListOf<PeerConnection.IceServer>()
+                        for (i in 0 until servers.length()) {
+                            val item = servers.optJSONObject(i) ?: continue
+                            val urls = item.optJSONArray("urls") ?: JSONArray()
+                            val urlList = (0 until urls.length()).mapNotNull { urls.optString(it).takeIf { value -> value.isNotBlank() } }
+                            if (urlList.isEmpty()) continue
+                            val builder = PeerConnection.IceServer.builder(urlList)
+                            val username = item.optString("username")
+                            val credential = item.optString("credential")
+                            if (username.isNotBlank()) builder.setUsername(username)
+                            if (credential.isNotBlank()) builder.setPassword(credential)
+                            parsedServers.add(builder.createIceServer())
+                        }
+                        rtcIceServers = parsedServers
+                        signalState = if (event.optBoolean("turnConfigured")) "Connected · TURN ready" else "Connected · STUN only"
                         signalingRef[0]?.syncConnections(contacts.map { it.id })
                         FirebaseMessaging.getInstance().token
                             .addOnSuccessListener { token -> signalingRef[0]?.registerPushToken(token) }
@@ -244,6 +261,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 sendSignal = { type, to, body -> signalingRef[0]?.sendSignal(type, to, body) },
                                 onState = { state -> mainHandler.post { signalState = state } },
                                 onRemoteVideo = {},
+                                iceServers = rtcIceServers,
                                 onDataMessage = { raw -> mainHandler.post {
                                     runCatching { JSONObject(raw) }.getOrNull()?.let { packet ->
                                         if (packet.optString("type") == "text") {
@@ -562,7 +580,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 val manager = WebRtcCallManager(context, peer.id, video,
                                     sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
                                     onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
-                                    onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
+                                    onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } },
+                                        iceServers = rtcIceServers)
                                 callManagerRef[0] = manager
                                 speakerOn = video
                                 manager.setSpeakerEnabled(video)
