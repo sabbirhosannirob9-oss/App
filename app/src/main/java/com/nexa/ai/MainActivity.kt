@@ -1063,7 +1063,7 @@ private fun CallScreen(
     onSpeaker: () -> Unit,
     onAttachRemoteRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
     onAttachLocalRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
-    onAccept: () -> Unit, onMute: () -> Unit, onCamera: () -> Unit, onEnd: () -> Unit
+    onAccept: () -> Unit, onMute: () -> Unit, onCamera: () -> Unit, onFlipCamera: () -> Unit, onEnd: () -> Unit
 ) {
     val connected = status.equals("Connected", ignoreCase = true)
     val waiting = status.contains("Connecting", true) || status.contains("Calling", true) || status.contains("Ringing", true)
@@ -1132,7 +1132,7 @@ private fun CallScreen(
                     CallActionButton(if (microphoneOn) Icons.Default.Mic else Icons.Default.MicOff, if (microphoneOn) "Mute" else "Unmute", !microphoneOn, onClick = onMute)
                     Spacer(Modifier.width(18.dp))
                     CallActionButton(if (speakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown, if (speakerOn) "Speaker" else "Earpiece", speakerOn, onClick = onSpeaker)
-                    if (video) { Spacer(Modifier.width(18.dp)); CallActionButton(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, if (cameraOn) "Camera on" else "Camera off", !cameraOn, onClick = onCamera) }
+                    if (video) { Spacer(Modifier.width(18.dp)); CallActionButton(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, if (cameraOn) "Camera on" else "Camera off", !cameraOn, onClick = onCamera); Spacer(Modifier.width(12.dp)); CallActionButton(Icons.Default.Cached, "Flip", false, onClick = onFlipCamera) }
                     Spacer(Modifier.width(24.dp)); CallActionButton(Icons.Default.CallEnd, "End", true, danger = true, onClick = onEnd)
                 }
             }
