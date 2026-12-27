@@ -11,6 +11,9 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+-- Keep older installations compatible with the Android profile API.
+alter table public.profiles add column if not exists display_name text not null default '';
+alter table public.profiles add column if not exists about text not null default '';
 alter table public.profiles add column if not exists avatar_url text not null default '';
 alter table public.profiles add column if not exists gender text not null default '';
 alter table public.profiles add column if not exists age integer not null default 18;
