@@ -304,7 +304,7 @@ private fun ActiveScreen(
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(panel).padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(62.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
-                    Icon(Icons.Default.Radar, null, tint = Aqua, modifier = Modifier.size(31.dp))
+                    Icon(Icons.Default.Explore, null, tint = Aqua, modifier = Modifier.size(31.dp))
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(if (online) "You're ready to connect" else "You're offline",
