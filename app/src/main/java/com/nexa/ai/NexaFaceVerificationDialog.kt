@@ -15,6 +15,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.Executors
+import android.os.Handler
+import android.os.Looper
 
 private val FaceViolet = Color(0xFF9B6CFF)
 private val FacePanel = Color(0xFF141D2D)
@@ -58,6 +61,7 @@ internal fun NexaFaceVerificationDialog(
     var faceState by remember { mutableStateOf(NexaFaceLivenessAnalyzer.State()) }
     var stage by remember { mutableStateOf("reference") }
     var resultMessage by remember { mutableStateOf("Choose a clear photo showing only your face.") }
+    var savedVerificationStatus by remember { mutableStateOf(context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).getString("face_verification_status", "not_started") ?: "not_started") }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -75,6 +79,8 @@ internal fun NexaFaceVerificationDialog(
         } else {
             referenceBitmap = bitmap
             stage = "camera"
+            savedVerificationStatus = "pending_live_check"
+            context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit().putString("face_verification_status", savedVerificationStatus).putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
             resultMessage = "Reference photo selected. Complete the live camera challenge."
         }
     }
@@ -86,7 +92,6 @@ internal fun NexaFaceVerificationDialog(
     DisposableEffect(Unit) {
         onDispose {
             cameraExecutor.shutdown()
-            referenceBitmap = null
         }
     }
 
@@ -151,13 +156,20 @@ internal fun NexaFaceVerificationDialog(
                     if (cameraGranted) {
                         val analyzer = remember {
                             NexaFaceLivenessAnalyzer { next ->
-                                faceState = next
-                                if (next.challengePassed) {
-                                    stage = "result"
-                                    resultMessage = "Live action detected. Identity matching is not yet available in this build."
-                                    context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE)
-                                        .edit().putString("face_liveness_status", "passed_match_unavailable")
-                                        .putLong("face_liveness_checked_at", System.currentTimeMillis()).apply()
+                                Handler(Looper.getMainLooper()).post {
+                                    faceState = next
+                                    if (next.challengePassed) {
+                                        stage = "result"
+                                        savedVerificationStatus = "pending_identity_match"
+                                        resultMessage = "Liveness check passed. Identity match is still pending; this is not a verified identity."
+                                        context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE)
+                                            .edit()
+                                            .putString("face_liveness_status", "passed")
+                                            .putLong("face_liveness_checked_at", System.currentTimeMillis())
+                                            .putString("face_verification_status", savedVerificationStatus)
+                                            .putLong("face_verification_updated_at", System.currentTimeMillis())
+                                            .apply()
+                                    }
                                 }
                             }
                         }
@@ -194,6 +206,7 @@ internal fun NexaFaceVerificationDialog(
                         if (stage == "result") {
                             Spacer(Modifier.height(8.dp))
                             Text("Identity match: NOT VERIFIED", color = Color(0xFFFFB454), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Saved status: " + savedVerificationStatus, color = Color(0xFF9AAAC0), fontSize = 10.sp)
                         }
                     } else {
                         Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(FacePanel), Alignment.Center) {
@@ -218,7 +231,7 @@ internal fun NexaFaceVerificationDialog(
 }
 
 @Composable
-private fun FaceStep(number: String, label: String, active: Boolean) {
+private fun RowScope.FaceStep(number: String, label: String, active: Boolean) {
     Row(
         Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
             .background(if (active) FaceViolet.copy(alpha = .18f) else FacePanel)
