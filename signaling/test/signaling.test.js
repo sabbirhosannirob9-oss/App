@@ -81,6 +81,12 @@ test("ephemeral profiles can request, accept, and relay chat without persistence
     a.send(JSON.stringify({ type: "register", profile: { id: "user-alpha-0001", name: "Alpha" } }));
     b.send(JSON.stringify({ type: "register", profile: { id: "user-bravo-0002", name: "Bravo" } }));
     await Promise.all([registeredA, registeredB]);
+    const tokenSaved = waitFor(a, "push-token-saved");
+    a.send(JSON.stringify({ type: "push-token", token: "f".repeat(160) }));
+    await tokenSaved;
+    const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.pushConfigured, false);
     await delay(30);
     const incoming = waitFor(b, "incoming-connect-request");
     a.send(JSON.stringify({ type: "connect-request", to: "user-bravo-0002" }));
