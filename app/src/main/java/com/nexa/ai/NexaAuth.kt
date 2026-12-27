@@ -156,6 +156,24 @@ object NexaAuth {
     }
 
 
+
+    fun translateIncoming(context: Context, text: String, targetLanguage: String, signalingUrl: String): String? {
+        if (text.isBlank() || targetLanguage.isBlank() || text.length > 3000) return null
+        val base = signalingUrl.trim().removeSuffix("/signal")
+            .replaceFirst("wss://", "https://").replaceFirst("ws://", "http://")
+        if (!base.startsWith("https://")) return null
+        val body = JSONObject().put("text", text).put("target", targetLanguage).toString().toRequestBody(jsonType)
+        val req = Request.Builder().url("$base/translate")
+            .addHeader("Authorization", "Bearer " + accessToken(context))
+            .addHeader("Content-Type", "application/json").post(body).build()
+        return runCatching {
+            client.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) return null
+                JSONObject(response.body?.string().orEmpty()).optString("translatedText").takeIf { it.isNotBlank() && it != text }
+            }
+        }.getOrNull()
+    }
+
     fun uploadVerificationEvidence(context: Context, imageBytes: ByteArray, type: String): String {
         val token = accessToken(context)
         val id = userId(context)
