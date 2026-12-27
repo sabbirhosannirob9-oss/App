@@ -17,12 +17,14 @@ alter table public.profiles add column if not exists age integer not null defaul
 alter table public.profiles add column if not exists is_discoverable boolean not null default true;
 alter table public.profiles add column if not exists gender_verified boolean not null default false;
 alter table public.profiles add column if not exists location_verified boolean not null default false;
+alter table public.profiles add column if not exists country_code text not null default '';
+alter table public.profiles add column if not exists country_name text not null default '';
 alter table public.profiles drop constraint if exists profiles_age_adult_check;
 alter table public.profiles add constraint profiles_age_adult_check check (age >= 18) not valid;
 
 -- Verification flags are moderator-controlled; ordinary users cannot set them.
 revoke update on public.profiles from authenticated;
-grant update (display_name, about, avatar_url, gender, age, is_discoverable) on public.profiles to authenticated;
+grant update (display_name, about, avatar_url, gender, age, is_discoverable, country_code, country_name) on public.profiles to authenticated;
 
 alter table public.profiles enable row level security;
 
@@ -54,9 +56,9 @@ create policy "Users can update own profile"
 
 grant select on public.profiles to authenticated;
 revoke insert on public.profiles from authenticated;
-grant insert (id, display_name, about, avatar_url, gender, age, is_discoverable) on public.profiles to authenticated;
+grant insert (id, display_name, about, avatar_url, gender, age, is_discoverable, country_code, country_name) on public.profiles to authenticated;
 revoke update on public.profiles from authenticated;
-grant update (display_name, about, avatar_url, gender, age, is_discoverable) on public.profiles to authenticated;
+grant update (display_name, about, avatar_url, gender, age, is_discoverable, country_code, country_name) on public.profiles to authenticated;
 
 -- Public avatar reads; uploads and replacements are limited to the owner's UUID folder.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
