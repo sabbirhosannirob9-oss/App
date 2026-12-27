@@ -15,6 +15,9 @@ import java.net.URL
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import android.media.MediaRecorder
+import android.location.LocationManager
+import android.location.Location
+import android.location.LocationListener
 import android.media.MediaPlayer
 import java.io.File
 import androidx.activity.ComponentActivity
@@ -152,12 +155,94 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
     var serverUrl by remember { mutableStateOf(LocalProfile.serverUrl(context)) }
     var signalState by remember { mutableStateOf("Not connected") }
+    var verificationStatuses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var verificationMessage by remember { mutableStateOf("") }
     val activeUsers = remember { mutableStateListOf<Contact>() }
     val incomingRequests = remember { mutableStateListOf<Pair<String, Contact>>() }
     val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
     val typingUsers = remember { mutableStateMapOf<String, Boolean>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
+
+    val genderEvidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            verificationMessage = "Uploading private evidence…"
+            Thread {
+                val result = runCatching {
+                    val evidenceBytes = compressAvatar(context, uri)
+                    val path = NexaAuth.uploadVerificationEvidence(context, evidenceBytes, "gender")
+                    NexaAuth.submitVerificationRequest(context, "gender", path,
+                        JSONObject().put("declaredGender", profileGender))
+                    NexaAuth.verificationStatuses(context)
+                }
+                mainHandler.post {
+                    result.onSuccess { verificationStatuses = it; verificationMessage = "Gender verification submitted for manual review." }
+                        .onFailure { verificationMessage = it.message ?: "Verification submission failed." }
+                }
+            }.start()
+        }
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            verificationMessage = "Checking your approximate location…"
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            var finished = false
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (finished) return
+                    finished = true
+                    runCatching { manager.removeUpdates(this) }
+                    val evidence = JSONObject()
+                        .put("latitude_approx", kotlin.math.round(location.latitude * 100.0) / 100.0)
+                        .put("longitude_approx", kotlin.math.round(location.longitude * 100.0) / 100.0)
+                        .put("accuracy_meters", location.accuracy.toInt())
+                        .put("captured_at", location.time)
+                    Thread {
+                        val result = runCatching {
+                            NexaAuth.submitVerificationRequest(context, "location", "", evidence)
+                            NexaAuth.verificationStatuses(context)
+                        }
+                        mainHandler.post {
+                            result.onSuccess { verificationStatuses = it; verificationMessage = "Approximate location submitted for manual review." }
+                                .onFailure { verificationMessage = it.message ?: "Location verification failed." }
+                        }
+                    }.start()
+                }
+                override fun onProviderEnabled(provider: String) {}
+                override fun onProviderDisabled(provider: String) {}
+                @Deprecated("Deprecated in Android")
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+            }
+            try {
+                val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                    .filter { manager.isProviderEnabled(it) }
+                if (providers.isEmpty()) {
+                    verificationMessage = "Turn on Location services and try again."
+                } else {
+                    providers.forEach { provider ->
+                        runCatching { manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper()) }
+                    }
+                    mainHandler.postDelayed({
+                        if (!finished) {
+                            finished = true
+                            runCatching { manager.removeUpdates(listener) }
+                            verificationMessage = "Could not get a location fix. Try again outdoors with Location enabled."
+                        }
+                    }, 20000L)
+                }
+            } catch (_: SecurityException) {
+                verificationMessage = "Location permission is required."
+            }
+        } else {
+            verificationMessage = "Location permission was not granted."
+        }
+    }
+    LaunchedEffect(profileReady) {
+        if (profileReady) {
+            val result = runCatching { withContext(Dispatchers.IO) { NexaAuth.verificationStatuses(context) } }
+            result.onSuccess { verificationStatuses = it }
+        }
+    }
     val signaling = remember {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
@@ -455,6 +540,18 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 }
                             }.start()
                         },
+                        onGenderVerification = { genderEvidencePicker.launch("image/*") },
+                        onLocationVerification = {
+                            val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (fine || coarse) {
+                                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            } else {
+                                locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            }
+                        },
+                        verificationStatuses = verificationStatuses,
+                        verificationMessage = verificationMessage,
                         padding = padding
                     )
                     else -> ActiveScreen(
@@ -935,7 +1032,9 @@ private fun ProfileScreen(
     online: Boolean, dark: Boolean, fg: Color, muted: Color, onSignedOut: () -> Unit,
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
-    onSave: (String, String, String, Int, Uri?) -> Unit, padding: PaddingValues
+    onSave: (String, String, String, Int, Uri?) -> Unit,
+    onGenderVerification: () -> Unit, onLocationVerification: () -> Unit,
+    verificationStatuses: Map<String, String>, verificationMessage: String, padding: PaddingValues
 ) {
     val context = LocalContext.current
     var editName by remember(name) { mutableStateOf(name) }
@@ -947,6 +1046,34 @@ private fun ProfileScreen(
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(14.dp))
+        Text("Verification center", color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Badges appear only after a moderator approves your request.", color = muted, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Badge, null, tint = Aqua)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("Gender verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Submit a private document for human review. Never visible on your public profile.", color = muted, fontSize = 10.sp)
+                Text("Status: " + (verificationStatuses["gender"] ?: "Not submitted").replaceFirstChar { it.uppercase() },
+                    color = if (verificationStatuses["gender"] == "approved") Aqua else muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = onGenderVerification, enabled = verificationStatuses["gender"] != "pending") { Text("Submit") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.LocationOn, null, tint = Aqua)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("Location verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Uses approximate GPS coordinates for private review; never shown to other users.", color = muted, fontSize = 10.sp)
+                Text("Status: " + (verificationStatuses["location"] ?: "Not submitted").replaceFirstChar { it.uppercase() },
+                    color = if (verificationStatuses["location"] == "approved") Aqua else muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
+        }
+        if (verificationMessage.isNotBlank()) Text(verificationMessage, color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
         Text("Verification center", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Spacer(Modifier.height(9.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
