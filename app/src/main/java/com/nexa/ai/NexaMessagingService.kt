@@ -30,6 +30,5 @@ class NexaMessagingService : FirebaseMessagingService() {
             else -> "messages"
         }
         NexaAlerts.post(this, channel, title, body)
-        if (kind == "call") NexaAlerts.startCallTone(this)
     }
 }
