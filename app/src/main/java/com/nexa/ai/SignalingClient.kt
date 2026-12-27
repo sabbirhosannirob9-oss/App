@@ -72,7 +72,11 @@ class SignalingClient(
         send(JSONObject().put("type", "sync-connections").put("userIds", array))
     }
     fun setVisibility(online: Boolean) {
-        send(JSONObject().put("type", "set-visibility").put("online", online))
+        setAppState(if (online) "online" else "away")
+    }
+    fun setAppState(status: String) {
+        if (status != "online" && status != "away") return
+        send(JSONObject().put("type", "app-state").put("status", status))
     }
     fun updateProfile(name: String, about: String) {
         send(JSONObject().put("type", "profile-update")
