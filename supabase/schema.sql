@@ -18,6 +18,10 @@ alter table public.profiles add column if not exists is_discoverable boolean not
 
 alter table public.profiles enable row level security;
 
+-- Remove the legacy timestamp trigger/function from the earlier schema version.
+drop trigger if exists profiles_updated_at on public.profiles;
+drop function if exists public.set_profile_updated_at();
+
 drop policy if exists "Users can read own profile" on public.profiles;
 drop policy if exists "Users can insert own profile" on public.profiles;
 drop policy if exists "Users can update own profile" on public.profiles;
