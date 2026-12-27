@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import WebSocket from "ws";
 
@@ -8,7 +10,7 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
   const port = 19000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), SUPABASE_URL: `http://127.0.0.1:${store.address().port}`, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
     stdio: "ignore"
   });
   const sockets = [];
@@ -99,16 +101,39 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
+    store.close();
   }
 });
 
-test("ephemeral profiles can request, accept, and relay chat without persistence", async () => {
+test("connected peers persist chat for 12 hours and can retrieve history", async () => {
   const port = 20000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
     env: { ...process.env, PORT: String(port) },
     stdio: "ignore"
   });
+  const stored = [];
+  const store = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    if (req.method === "POST" && req.url === "/rest/v1/chat_messages") {
+      const row = JSON.parse(Buffer.concat(chunks).toString());
+      row.id = randomUUID();
+      stored.push(row);
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify([row]));
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/rest/v1/chat_messages?")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(stored));
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  store.listen(0, "127.0.0.1");
+  await once(store, "listening");
+  const storePort = store.address().port;
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const waitFor = (ws, type) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Timed out waiting for " + type)), 4000);
@@ -157,9 +182,25 @@ test("ephemeral profiles can request, accept, and relay chat without persistence
     b.send(JSON.stringify({ type: "connect-response", requestId: request.requestId, accept: true }));
     await Promise.all([establishedA, establishedB]);
     const chat = waitFor(b, "chat");
+    const sent = waitFor(a, "chat-sent");
     await delay(30);
     a.send(JSON.stringify({ type: "chat", to: "user-bravo-0002", payload: { text: "hello" } }));
-    assert.deepEqual(await chat, { type: "chat", from: "user-alpha-0001", payload: { text: "hello" } });
+    const delivered = await chat;
+    const acknowledgement = await sent;
+    assert.equal(delivered.type, "chat");
+    assert.equal(delivered.from, "user-alpha-0001");
+    assert.deepEqual(delivered.payload, { text: "hello" });
+    assert.equal(acknowledgement.id, delivered.id);
+    assert.equal(stored.length, 1);
+    const retentionMs = Date.parse(stored[0].expires_at) - Date.parse(stored[0].created_at);
+    assert.ok(retentionMs >= 12 * 60 * 60 * 1000 - 1000 && retentionMs <= 12 * 60 * 60 * 1000 + 1000);
+
+    const history = waitFor(a, "chat-history");
+    await delay(30);
+    a.send(JSON.stringify({ type: "chat-history", with: "user-bravo-0002" }));
+    const historyEvent = await history;
+    assert.equal(historyEvent.messages.length, 1);
+    assert.deepEqual(historyEvent.messages[0].payload, { text: "hello" });
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
