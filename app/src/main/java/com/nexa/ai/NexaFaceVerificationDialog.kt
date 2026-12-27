@@ -236,8 +236,8 @@ internal fun NexaFaceVerificationDialog(
                                                             NexaMobileFaceMatcher(context).use { matcher -> matcher.compare(reference, live) }
                                                         }.onSuccess { match ->
                                                             Handler(Looper.getMainLooper()).post {
-                                                                savedVerificationStatus = if (match.matched) "verified" else "failed"
-                                                                matchResultText = if (match.matched) "Identity match: PASSED" else "Identity match: FAILED"
+                                                                savedVerificationStatus = if (match.matched) "match_passed_local" else "failed"
+                                                                matchResultText = if (match.matched) "Local similarity check: PASSED (not verified)" else "Local similarity check: FAILED"
                                                                 resultMessage = "${matchResultText} • cosine ${"%.3f".format(match.cosineSimilarity)} • angle ${"%.1f".format(match.angleDegrees)}°"
                                                                 context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
                                                                     .putString("face_verification_status", savedVerificationStatus)
@@ -305,7 +305,7 @@ internal fun NexaFaceVerificationDialog(
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (stage == "result") {
                             Spacer(Modifier.height(8.dp))
-                            Text(matchResultText, color = if (savedVerificationStatus == "verified") Color(0xFF45D6A2) else Color(0xFFFFB454), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(matchResultText, color = if (savedVerificationStatus == "match_passed_local") Color(0xFF45D6A2) else Color(0xFFFFB454), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Text("Saved status: " + savedVerificationStatus, color = Color(0xFF9AAAC0), fontSize = 10.sp)
                         }
                     } else {
@@ -320,7 +320,7 @@ internal fun NexaFaceVerificationDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(resultMessage, color = Color(0xFF9AAAC0), fontSize = 10.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
-                Text("A blink or head movement alone cannot prove identity or defeat every replay attack.", color = Color(0xFF77869B),
+                Text("This is an experimental on-device similarity check, not a certified identity verification or anti-spoof guarantee.", color = Color(0xFF77869B),
                     fontSize = 9.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
             }
         },
