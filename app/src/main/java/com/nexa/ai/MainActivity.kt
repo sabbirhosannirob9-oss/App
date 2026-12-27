@@ -413,7 +413,18 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     LaunchedEffect(profileReady, serverUrl, profileName, profileAbout) {
         if (profileReady && serverUrl.isNotBlank()) {
             LocalProfile.saveServerUrl(context, serverUrl)
-            signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, NexaAuth.accessToken(context))
+            Thread {
+                // Refresh the Supabase session before opening the authenticated socket.
+                if (NexaAuth.refreshToken(context).isNotBlank()) runCatching { NexaAuth.refresh(context) }
+                val token = NexaAuth.accessToken(context)
+                mainHandler.post {
+                    if (token.isNotBlank()) {
+                        signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, token)
+                    } else {
+                        signalState = "Sign in again to reconnect securely"
+                    }
+                }
+            }.start()
         }
     }
     LaunchedEffect(online) { if (profileReady) signaling.setAppState(if (online) "online" else "away") }
