@@ -45,6 +45,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import com.google.firebase.messaging.FirebaseMessaging
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 
 private val Ink = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
@@ -53,7 +56,7 @@ private val Aqua = Color(0xFFB45CFF)
 private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
-private data class Contact(val id: String, val name: String, val about: String = "")
+private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline")
 private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null)
 
 private object LocalProfile {
@@ -170,7 +173,7 @@ private fun NexaConnectApp() {
                         val users = event.optJSONArray("users") ?: JSONArray()
                         for (i in 0 until users.length()) {
                             val item = users.optJSONObject(i) ?: continue
-                            activeUsers.add(Contact(item.optString("id"), item.optString("name"), item.optString("about")))
+                            activeUsers.add(Contact(item.optString("id"), item.optString("name"), item.optString("about"), item.optString("status", "online")))
                         }
                     }
                     "incoming-connect-request" -> {
@@ -258,7 +261,18 @@ private fun NexaConnectApp() {
     }
     var onboardingStep by remember { mutableStateOf(0) }
 
-    DisposableEffect(signaling) { onDispose { signaling.close(); callManagerRef[0]?.close() } }
+    DisposableEffect(signaling) {
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (profileReady && online) signaling.setAppState("online")
+                Lifecycle.Event.ON_STOP -> if (profileReady) signaling.setAppState("away")
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); signaling.close(); callManagerRef[0]?.close() }
+    }
     LaunchedEffect(selectedContact?.id) {
         val peer = selectedContact
         if (peer != null && activeCall == null) {
@@ -295,7 +309,7 @@ private fun NexaConnectApp() {
             signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout)
         }
     }
-    LaunchedEffect(online) { if (profileReady) signaling.setVisibility(online) }
+    LaunchedEffect(online) { if (profileReady) signaling.setAppState(if (online) "online" else "away") }
 
     val bg = if (dark) Ink else Color(0xFFF3F6FA)
     val panel = if (dark) Panel else Color.White
