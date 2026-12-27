@@ -25,7 +25,7 @@ class WebRtcCallManager(
     private val peer: PeerConnection
     private val audioTrack: AudioTrack
     private var videoTrack: VideoTrack? = null
-    private var cameraCapturer: CameraVideoCapturer? = null
+    private var cameraCapturer: VideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var localRenderer: SurfaceViewRenderer? = null
     private var remoteRenderer: SurfaceViewRenderer? = null
