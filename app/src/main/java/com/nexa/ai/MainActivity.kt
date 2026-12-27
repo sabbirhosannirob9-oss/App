@@ -909,6 +909,18 @@ private fun ChatScreen(
     var recording by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordFile by remember { mutableStateOf<File?>(null) }
+    var attachmentMenu by remember { mutableStateOf(false) }
+    var emojiPanel by remember { mutableStateOf(false) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: byteArrayOf()
+            val name = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else "Attachment"
+            } ?: "Attachment"
+            if (bytes.size in 1..(3 * 1024 * 1024)) onSendFile(name, context.contentResolver.getType(uri) ?: "application/octet-stream", bytes)
+        }
+    }
     val chatScroll = rememberScrollState()
     val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) runCatching {
@@ -931,7 +943,7 @@ private fun ChatScreen(
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10182A), Color(0xFF080D17), Color(0xFF11152A))))) {
         Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF1C2942), Color(0xFF171B35), Color(0xFF252047)))).padding(horizontal = 7.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = fg) }
-            Box(Modifier.size(39.dp).clip(CircleShape).background(Panel2), Alignment.Center) { Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold) }
+            AvatarView(contact.avatarUrl, contact.name, 42.dp)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text("Private connection", color = muted, fontSize = 10.sp)
@@ -975,8 +987,18 @@ private fun ChatScreen(
                 }
             }
         }
+        if (emojiPanel) Row(Modifier.fillMaxWidth().background(Color(0xFF172236)).padding(horizontal = 6.dp, vertical = 3.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("😀", "😂", "😍", "🥰", "👍", "❤️", "🔥", "🙏").forEach { emoji -> TextButton(onClick = { draft += emoji }) { Text(emoji, fontSize = 19.sp) } }
+        }
         Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF1B2940), Color(0xFF191B34)))).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Default.Add, null, tint = muted) }
+            Box {
+                IconButton(onClick = { attachmentMenu = true }) { Icon(Icons.Default.Add, null, tint = Aqua) }
+                DropdownMenu(expanded = attachmentMenu, onDismissRequest = { attachmentMenu = false }) {
+                    DropdownMenuItem(text = { Text("Photo or image") }, leadingIcon = { Icon(Icons.Default.Image, null) }, onClick = { attachmentMenu = false; imagePicker.launch("image/*") })
+                    DropdownMenuItem(text = { Text("Document or file") }, leadingIcon = { Icon(Icons.Default.AttachFile, null) }, onClick = { attachmentMenu = false; filePicker.launch(arrayOf("*/*")) })
+                }
+            }
+            IconButton(onClick = { emojiPanel = !emojiPanel }) { Text("☺", color = Aqua, fontSize = 24.sp) }
             IconButton(onClick = {
                 if (recording) {
                     runCatching { recorder?.stop() }; recorder?.release(); recorder = null; recording = false
@@ -986,7 +1008,7 @@ private fun ChatScreen(
                 } else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
             }) { Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, null, tint = if (recording) Color(0xFFFF4058) else muted) }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-            IconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = "" } }) { Icon(Icons.Default.Send, null, tint = Aqua) }
+            IconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = ""; emojiPanel = false } }) { Icon(Icons.Default.Send, null, tint = Aqua) }
         }
     }
 }
