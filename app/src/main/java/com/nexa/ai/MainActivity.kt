@@ -119,25 +119,32 @@ private fun NexaConnectApp() {
     var cameraOn by remember { mutableStateOf(true) }
     var remoteVideoTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
     var queuedCall by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
+    var queuedIncomingOffer by remember { mutableStateOf<Pair<Contact, JSONObject>?>(null) }
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val request = queuedCall
+        val incoming = queuedIncomingOffer
         queuedCall = null
-        if (request != null && grants[Manifest.permission.RECORD_AUDIO] == true &&
-            (!request.second || grants[Manifest.permission.CAMERA] == true)) {
-            val peer = request.first
-            callVideo = request.second
+        queuedIncomingOffer = null
+        val wantsVideo = incoming?.second?.optString("mode") == "video" || request?.second == true
+        if ((request != null || incoming != null) && grants[Manifest.permission.RECORD_AUDIO] == true &&
+            (!wantsVideo || grants[Manifest.permission.CAMERA] == true)) {
+            val peer = incoming?.first ?: request!!.first
+            callVideo = wantsVideo
             activeCall = peer
-            val manager = WebRtcCallManager(context, peer.id, request.second,
+            val manager = WebRtcCallManager(context, peer.id, wantsVideo,
                 sendSignal = { type, to, payload -> signalingRef[0]?.sendSignal(type, to, payload) },
                 onState = { state -> mainHandler.post { callStatus = state } },
                 onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } }
             )
             callManagerRef[0] = manager
-            manager.createOffer()
+            if (incoming != null) {
+                manager.acceptOffer(incoming.second)
+                incomingOffer = null
+            } else manager.createOffer()
         } else {
-            callStatus = if (request?.second == true) "Microphone and camera permission required" else "Microphone permission required"
+            callStatus = if (wantsVideo) "Microphone and camera permission required" else "Microphone permission required"
         }
     }
     val signaling = remember {
@@ -331,7 +338,7 @@ private fun NexaConnectApp() {
                                     else arrayOf(Manifest.permission.RECORD_AUDIO)
                                 val missing = required.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                                 if (missing.isNotEmpty()) {
-                                    queuedCall = pending.first to wantsVideo
+                                    queuedIncomingOffer = pending
                                     callPermissionLauncher.launch(missing.toTypedArray())
                                 } else {
                                     activeCall = pending.first
