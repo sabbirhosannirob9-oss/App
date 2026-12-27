@@ -123,8 +123,9 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
       const url = new URL(req.url, "http://localhost");
       const sender = url.searchParams.get("sender_id")?.slice(4);
       const recipient = url.searchParams.get("recipient_id")?.slice(4);
+      const id = url.searchParams.get("id")?.slice(4);
       const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-      const changed = stored.filter(row => (!sender || row.sender_id === sender) && (!recipient || row.recipient_id === recipient) && (url.searchParams.get("status") !== "neq.read" || row.status !== "read"));
+      const changed = stored.filter(row => (!id || row.id === id) && (!sender || row.sender_id === sender) && (!recipient || row.recipient_id === recipient) && (url.searchParams.get("status") !== "neq.read" || row.status !== "read"));
       changed.forEach(row => Object.assign(row, body));
       res.writeHead(200, { "content-type": "application/json" });
       res.end(req.headers.prefer === "return=minimal" ? "" : JSON.stringify(changed));
@@ -209,10 +210,10 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
     const retentionMs = Date.parse(stored[0].expires_at) - Date.parse(stored[0].created_at);
     assert.ok(retentionMs >= 12 * 60 * 60 * 1000 - 1000 && retentionMs <= 12 * 60 * 60 * 1000 + 1000);
 
-    const history = waitFor(a, "chat-history");
-    const readReceipt = waitFor(b, "chat-read");
+    const history = waitFor(b, "chat-history");
+    const readReceipt = waitFor(a, "chat-read");
     await delay(30);
-    a.send(JSON.stringify({ type: "chat-history", with: "user-bravo-0002" }));
+    b.send(JSON.stringify({ type: "chat-history", with: "user-alpha-0001" }));
     const historyEvent = await history;
     assert.equal(historyEvent.messages.length, 1);
     assert.deepEqual(historyEvent.messages[0].payload, { text: "hello" });
