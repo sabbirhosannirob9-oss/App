@@ -67,7 +67,7 @@ private val Aqua = Color(0xFFB45CFF)
 private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
-private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0)
+private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0, val genderVerified: Boolean = false, val locationVerified: Boolean = false)
 private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "", val status: String = "sent")
 
 private object LocalProfile {
@@ -374,7 +374,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             val presenceById = activeUsers.associateBy { it.id }
             val enriched = profiles.map { profile ->
                 val presence = presenceById[profile.id]?.presence ?: "offline"
-                Contact(profile.id, profile.name, profile.about, presence, profile.avatarUrl, profile.gender, profile.age)
+                Contact(profile.id, profile.name, profile.about, presence, profile.avatarUrl, profile.gender, profile.age, profile.genderVerified, profile.locationVerified)
             }
             activeUsers.clear()
             activeUsers.addAll(enriched)
@@ -612,12 +612,12 @@ private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, f
     val subtitles = listOf(
         "Meet new people, make real connections in a secure and private way.",
         "Send text, share images and voice messages instantly.",
-        "Enjoy voice and video calls with your connections."
+        "Share private voice messages with your connections."
     )
     val details = listOf(
         "Connect • Chat • Call",
         "Text • Images • Voice messages",
-        "Private voice • Video calls"
+        "Voice notes • Private chat"
     )
     val icons = listOf(Icons.Default.PeopleAlt, Icons.Default.Forum, Icons.Default.Videocam)
     Box(Modifier.fillMaxSize().background(
@@ -713,14 +713,14 @@ private fun ProfileSetupScreen(
         Spacer(Modifier.height(24.dp))
         Button(onClick = {
             val age = ageText.toIntOrNull()
-            if (name.isNotBlank() && age != null && age in 13..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
-        }, enabled = name.isNotBlank() && ageText.toIntOrNull()?.let { it in 13..99 } == true && !saving,
+            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
+        }, enabled = name.isNotBlank() && ageText.toIntOrNull()?.let { it in 18..99 } == true && !saving,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
             else Text("Continue to Nexa", fontWeight = FontWeight.Bold)
         }
         if (ageText.isNotBlank() && ageText.toIntOrNull()?.let { it in 13..99 } != true)
-            Text("Age must be between 13 and 99.", color = Color(0xFFFF9A9A), fontSize = 11.sp)
+            Text("You must be at least 18 years old.", color = Color(0xFFFF9A9A), fontSize = 11.sp)
     }
 }
 
@@ -796,6 +796,13 @@ private fun ActiveScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(listOf(user.gender.takeIf { it.isNotBlank() }, user.age.takeIf { it > 0 }?.let { "$it years" }).filterNotNull().joinToString(" • "),
                         color = muted, fontSize = 11.sp)
+                    val verificationLabels = listOfNotNull(
+                        "Gender verified".takeIf { user.genderVerified },
+                        "Location verified".takeIf { user.locationVerified }
+                    )
+                    if (verificationLabels.isNotEmpty()) {
+                        Text(verificationLabels.joinToString(" · "), color = Aqua, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 Button(onClick = { onConnect(user) }, shape = RoundedCornerShape(13.dp),
                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) { Text("Connect", fontSize = 11.sp) }
