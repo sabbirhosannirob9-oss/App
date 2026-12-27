@@ -155,6 +155,63 @@ object NexaAuth {
         }
     }
 
+
+    fun uploadVerificationEvidence(context: Context, imageBytes: ByteArray, type: String): String {
+        val token = accessToken(context)
+        val id = userId(context)
+        if (token.isBlank() || id.isBlank()) throw IOException("Sign in before verification")
+        if (type != "gender" || imageBytes.isEmpty() || imageBytes.size > 5 * 1024 * 1024)
+            throw IOException("Invalid verification evidence")
+        val path = "$id/$type-" + System.currentTimeMillis() + ".jpg"
+        val req = Request.Builder().url("$SUPABASE_URL/storage/v1/object/nexa-verification/$path")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "image/jpeg").put(imageBytes.toRequestBody("image/jpeg".toMediaType())).build()
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Private verification upload failed (" + response.code + ")")
+        }
+        return path
+    }
+
+    fun submitVerificationRequest(context: Context, type: String, evidencePath: String = "", evidence: JSONObject = JSONObject()) {
+        val token = accessToken(context)
+        val id = userId(context)
+        if (token.isBlank() || id.isBlank()) throw IOException("Sign in before verification")
+        if (type != "gender" && type != "location") throw IOException("Invalid verification type")
+        val row = JSONArray().put(JSONObject()
+            .put("user_id", id).put("verification_type", type)
+            .put("status", "pending").put("evidence_path", evidencePath)
+            .put("evidence", evidence))
+        val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profile_verification_requests")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "application/json").addHeader("Prefer", "return=minimal")
+            .post(row.toString().toRequestBody(jsonType)).build()
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) {
+                val detail = response.body?.string().orEmpty()
+                if (response.code == 409) throw IOException("A verification request is already pending")
+                throw IOException("Verification request failed (" + response.code + "): " + detail.take(180))
+            }
+        }
+    }
+
+    fun verificationStatuses(context: Context): Map<String, String> {
+        val token = accessToken(context)
+        if (token.isBlank()) return emptyMap()
+        val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profile_verification_requests?select=verification_type,status,created_at&order=created_at.desc&limit=20")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Could not load verification status (" + response.code + ")")
+            val rows = JSONArray(response.body?.string().orEmpty())
+            val latest = linkedMapOf<String, String>()
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val type = row.optString("verification_type")
+                if (type.isNotBlank() && !latest.containsKey(type)) latest[type] = row.optString("status", "pending")
+            }
+            return latest
+        }
+    }
+
     fun signOut(context: Context) {
         val token = accessToken(context)
         if (token.isNotBlank()) runCatching { request("/auth/v1/logout", "POST", token = token) }
