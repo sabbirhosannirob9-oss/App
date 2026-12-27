@@ -2,15 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { randomUUID, createHmac } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import WebSocket from "ws";
 
-test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
+test("two registered peers discover and connect without call signaling", async () => {
   const port = 19000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port), TURN_URLS: "turn:relay.example.test:3478?transport=udp,turns:relay.example.test:5349?transport=tcp", TURN_SHARED_SECRET: "unit-test-turn-secret", TURN_CREDENTIAL_TTL_SECONDS: "1800" },
+    env: { ...process.env, PORT: String(port) },
     stdio: "ignore"
   });
   const sockets = [];
@@ -47,14 +47,6 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     const registeredA = waitFor(a, "registered");
     a.send(JSON.stringify({ type: "register", profile: { id: "peer-alpha-0001", name: "Alpha" } }));
     const registrationA = await registeredA;
-    assert.equal(registrationA.turnConfigured, true);
-    assert.equal(registrationA.iceServers.some(server => server.urls.some(url => url.startsWith("turn:"))), true);
-    const turnServer = registrationA.iceServers.find(server => server.username);
-    assert.ok(turnServer);
-    const expectedCredential = createHmac("sha1", "unit-test-turn-secret").update(turnServer.username).digest("base64");
-    assert.equal(turnServer.credential, expectedCredential);
-    assert.ok(Number(turnServer.username.split(":")[0]) > Math.floor(Date.now() / 1000));
-
     const registeredB = waitFor(b, "registered");
     b.send(JSON.stringify({ type: "register", profile: { id: "peer-bravo-0002", name: "Bravo" } }));
     await registeredB;
@@ -88,23 +80,19 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     b.send(JSON.stringify({ type: "connect-response", requestId: request.requestId, accept: true }));
     await Promise.all([establishedA, establishedB]);
 
-    const offer = { sdp: "temporary-test-offer" };
-    const receivedOffer = waitFor(b, "offer");
-    await delay(30);
-    a.send(JSON.stringify({ type: "offer", to: "peer-bravo-0002", payload: offer }));
-    assert.deepEqual(await receivedOffer, { type: "offer", from: "peer-alpha-0001", payload: offer });
-
-    const answer = { sdp: "temporary-test-answer" };
-    const receivedAnswer = waitFor(a, "answer");
-    await delay(30);
-    b.send(JSON.stringify({ type: "answer", to: "peer-alpha-0001", payload: answer }));
-    assert.deepEqual(await receivedAnswer, { type: "answer", from: "peer-bravo-0002", payload: answer });
-
-    const ice = { candidate: "temporary-test-candidate" };
-    const receivedIce = waitFor(b, "ice");
-    await delay(30);
-    a.send(JSON.stringify({ type: "ice", to: "peer-bravo-0002", payload: ice }));
-    assert.deepEqual(await receivedIce, { type: "ice", from: "peer-alpha-0001", payload: ice });
+    const rejectedSignal = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Call signaling was not rejected")), 3000);
+      const handler = raw => {
+        const event = JSON.parse(raw.toString());
+        if (event.type !== "error") return;
+        clearTimeout(timer);
+        a.off("message", handler);
+        resolve(event);
+      };
+      a.on("message", handler);
+    });
+    a.send(JSON.stringify({ type: "offer", to: "peer-bravo-0002", payload: { sdp: "disabled" } }));
+    assert.equal((await rejectedSignal).code, "UNSUPPORTED_TYPE");
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
