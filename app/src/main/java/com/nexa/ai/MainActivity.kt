@@ -401,7 +401,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     LaunchedEffect(profileReady, serverUrl, profileName, profileAbout) {
         if (profileReady && serverUrl.isNotBlank()) {
             LocalProfile.saveServerUrl(context, serverUrl)
-            signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout)
+            signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, NexaAuth.accessToken(context))
         }
     }
     LaunchedEffect(online) { if (profileReady) signaling.setAppState(if (online) "online" else "away") }
