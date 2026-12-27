@@ -63,6 +63,7 @@ internal fun NexaFaceVerificationDialog(
     var resultMessage by remember { mutableStateOf("Choose a clear photo showing only your face.") }
     var savedVerificationStatus by remember { mutableStateOf(context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).getString("face_verification_status", "not_started") ?: "not_started") }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -91,6 +92,7 @@ internal fun NexaFaceVerificationDialog(
 
     DisposableEffect(Unit) {
         onDispose {
+            cameraProvider?.unbindAll()
             cameraExecutor.shutdown()
         }
     }
@@ -184,6 +186,7 @@ internal fun NexaFaceVerificationDialog(
                                 providerFuture.addListener({
                                     runCatching {
                                         val provider = providerFuture.get()
+                                        cameraProvider = provider
                                         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                                         val analysis = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
