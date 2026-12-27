@@ -63,7 +63,7 @@ test("two registered peers discover and connect without call signaling", async (
     const awayList = waitFor(a, "presence-list");
     b.send(JSON.stringify({ type: "app-state", status: "away" }));
     const listAfterAway = await awayList;
-    assert.equal(listAfterAway.users.some(user => user.id === "peer-bravo-0002" && user.status === "away"), true);
+    assert.equal(listAfterAway.users.some(user => user.id === "peer-bravo-0002"), false, "away users must not appear in Discover");
 
     await delay(30);
     const onlineList = waitFor(a, "presence-list");
