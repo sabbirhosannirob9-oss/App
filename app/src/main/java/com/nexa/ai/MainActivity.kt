@@ -1,5 +1,6 @@
 package com.nexa.ai
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,10 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 private val Ink = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
@@ -32,22 +36,60 @@ private val Aqua = Color(0xFF63E6D0)
 private val Violet = Color(0xFF9B8CFF)
 private val Muted = Color(0xFF91A0B5)
 
+private data class Contact(val id: String, val name: String, val about: String = "")
 private data class ChatMessage(val body: String, val mine: Boolean)
+
+private object LocalProfile {
+    private const val PREFS = "nexa_local_profile"
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun isReady(context: Context) = prefs(context).getBoolean("ready", false)
+    fun id(context: Context) = prefs(context).getString("id", "") ?: ""
+    fun name(context: Context) = prefs(context).getString("name", "") ?: ""
+    fun about(context: Context) = prefs(context).getString("about", "") ?: ""
+    fun save(context: Context, name: String, about: String) {
+        prefs(context).edit().putBoolean("ready", true)
+            .putString("id", id(context).ifBlank { UUID.randomUUID().toString() })
+            .putString("name", name.trim()).putString("about", about.trim()).apply()
+    }
+    fun contacts(context: Context): List<Contact> {
+        val raw = prefs(context).getString("contacts", "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                Contact(item.optString("id"), item.optString("name"), item.optString("about"))
+            }
+        }.getOrDefault(emptyList())
+    }
+    fun saveContacts(context: Context, contacts: List<Contact>) {
+        val array = JSONArray()
+        contacts.forEach { c ->
+            array.put(JSONObject().put("id", c.id).put("name", c.name).put("about", c.about))
+        }
+        prefs(context).edit().putString("contacts", array.toString()).apply()
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MessengerApp() }
+        setContent { NexaConnectApp() }
     }
 }
 
 @Composable
-private fun MessengerApp() {
-    var tab by remember { mutableStateOf("Home") }
+private fun NexaConnectApp() {
+    val context = LocalContext.current
+    var profileReady by remember { mutableStateOf(LocalProfile.isReady(context)) }
+    var profileName by remember { mutableStateOf(LocalProfile.name(context)) }
+    var profileAbout by remember { mutableStateOf(LocalProfile.about(context)) }
+    var online by remember { mutableStateOf(true) }
     var dark by remember { mutableStateOf(true) }
-    var activeChat by remember { mutableStateOf(false) }
-    var activeCall by remember { mutableStateOf(false) }
-    val messages = remember { mutableStateListOf<ChatMessage>() }
+    var tab by remember { mutableStateOf("Active") }
+    var selectedContact by remember { mutableStateOf<Contact?>(null) }
+    var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
+    var showIntro by remember { mutableStateOf(true) }
+
     val bg = if (dark) Ink else Color(0xFFF3F6FA)
     val panel = if (dark) Panel else Color.White
     val fg = if (dark) Color(0xFFF4F7FC) else Color(0xFF172033)
@@ -60,48 +102,77 @@ private fun MessengerApp() {
         background = bg, surface = panel, onBackground = fg, onSurface = fg,
         primary = Color(0xFF087F78), secondary = Color(0xFF6554C0)
     )) {
-        Scaffold(
-            containerColor = bg,
-            bottomBar = {
-                if (!activeChat && !activeCall) NavigationBar(containerColor = panel) {
-                    listOf(
-                        Triple("Home", Icons.Default.Home, "Home"),
-                        Triple("Chats", Icons.Default.ChatBubble, "Chats"),
-                        Triple("Calls", Icons.Default.Call, "Calls"),
-                        Triple("Profile", Icons.Default.Person, "Profile")
-                    ).forEach { item ->
-                        NavigationBarItem(
-                            selected = tab == item.first,
-                            onClick = { tab = item.first },
-                            icon = { Icon(item.second, contentDescription = item.third) },
-                            label = { Text(item.first, fontSize = 10.sp) }
+        if (!profileReady) {
+            if (showIntro) IntroScreen(
+                onContinue = { showIntro = false }, fg = fg, muted = secondary, dark = dark
+            ) else ProfileSetupScreen(
+                fg = fg, muted = secondary, panel = panel,
+                onBack = { showIntro = true },
+                onSave = { name, about ->
+                    LocalProfile.save(context, name, about)
+                    profileName = name.trim()
+                    profileAbout = about.trim()
+                    profileReady = true
+                }
+            )
+        } else {
+            Scaffold(
+                containerColor = bg,
+                bottomBar = {
+                    if (selectedContact == null) NavigationBar(containerColor = panel) {
+                        val items = listOf(
+                            Triple("Active", Icons.Default.Explore, "Discover"),
+                            Triple("Connections", Icons.Default.PeopleAlt, "Connections"),
+                            Triple("Inbox", Icons.Default.ChatBubbleOutline, "Inbox"),
+                            Triple("Profile", Icons.Default.PersonOutline, "Profile")
                         )
+                        items.forEach { item ->
+                            NavigationBarItem(
+                                selected = tab == item.first,
+                                onClick = { tab = item.first },
+                                icon = { Icon(item.second, contentDescription = item.third) },
+                                label = { Text(item.first, fontSize = 9.sp) }
+                            )
+                        }
                     }
                 }
-            }
-        ) { padding ->
-            when {
-                activeCall -> CallScreen(
-                    fg, secondary, onEnd = { activeCall = false },
-                    video = true
-                )
-                activeChat -> ChatScreen(
-                    messages = messages, fg = fg, muted = secondary, panel = panel,
-                    onBack = { activeChat = false },
-                    onVoiceCall = { activeCall = true },
-                    onVideoCall = { activeCall = true }
-                )
-                else -> when (tab) {
-                    "Chats" -> EmptyListScreen("Your chats", "Start a private conversation. Messages will only live in this app session.", Icons.Default.ChatBubble, fg, secondary, padding) {
-                        activeChat = true
-                    }
-                    "Calls" -> EmptyListScreen("Calls", "Your call activity is not saved. Start a peer-to-peer call from a chat.", Icons.Default.Call, fg, secondary, padding) {
-                        activeChat = true
-                    }
-                    "Profile" -> ProfileScreen(dark, { dark = it }, fg, secondary, panel, padding)
-                    else -> HomeScreen(fg, secondary, panel, dark, padding,
-                        onStart = { activeChat = true },
-                        onCalls = { tab = "Calls" })
+            ) { padding ->
+                if (selectedContact != null) {
+                    ChatScreen(
+                        contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
+                        onBack = { selectedContact = null }
+                    )
+                } else when (tab) {
+                    "Connections" -> ConnectionsScreen(
+                        contacts = contacts, fg = fg, muted = secondary, panel = panel,
+                        onOpen = { selectedContact = it },
+                        onRemove = {
+                            contacts = contacts.filterNot { c -> c.id == it.id }
+                            LocalProfile.saveContacts(context, contacts)
+                        },
+                        padding = padding
+                    )
+                    "Inbox" -> InboxScreen(
+                        contacts = contacts, fg = fg, muted = secondary, panel = panel,
+                        onOpen = { selectedContact = it }, padding = padding
+                    )
+                    "Profile" -> ProfileScreen(
+                        name = profileName, about = profileAbout, online = online,
+                        dark = dark, fg = fg, muted = secondary, panel = panel,
+                        onOnlineChange = { online = it },
+                        onDarkChange = { dark = it },
+                        onSave = { name, about ->
+                            LocalProfile.save(context, name, about)
+                            profileName = name
+                            profileAbout = about
+                        },
+                        padding = padding
+                    )
+                    else -> ActiveScreen(
+                        name = profileName, online = online, fg = fg, muted = secondary,
+                        panel = panel, padding = padding,
+                        onOnlineChange = { online = it }
+                    )
                 }
             }
         }
@@ -109,71 +180,149 @@ private fun MessengerApp() {
 }
 
 @Composable
-private fun HomeScreen(
-    fg: Color, muted: Color, panel: Color, dark: Boolean, padding: PaddingValues,
-    onStart: () -> Unit, onCalls: () -> Unit
+private fun IntroScreen(onContinue: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
+    Box(Modifier.fillMaxSize().background(Ink).padding(26.dp)) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(118.dp).clip(RoundedCornerShape(36.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF5C38C9), Color(0xFF00CDBD)))),
+                Alignment.Center) {
+                Icon(Icons.Default.Forum, null, tint = Color.White, modifier = Modifier.size(58.dp))
+            }
+            Spacer(Modifier.height(34.dp))
+            Text("NEXA CONNECT", color = Color.White, fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Spacer(Modifier.height(13.dp))
+            Text("Real connections.\nNo digital footprint.", color = Color.White,
+                fontSize = 31.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(13.dp))
+            Text("Meet people who are online, connect privately, and talk directly with voice, video, photos and messages.",
+                color = Color(0xFFB7C3D5), fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(26.dp))
+            listOf("No password or phone number", "No saved conversations or call history", "Your connection list stays on this device").forEach {
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CheckCircle, null, tint = Aqua, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(it, color = Color(0xFFD9E1ED), fontSize = 12.sp)
+                }
+            }
+        }
+        Button(onClick = onContinue, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(17.dp), colors = ButtonDefaults.buttonColors(containerColor = Aqua, contentColor = Ink)) {
+            Text("Set up my profile", fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.ArrowForward, null)
+        }
+    }
+}
+
+@Composable
+private fun ProfileSetupScreen(
+    fg: Color, muted: Color, panel: Color, onBack: () -> Unit, onSave: (String, String) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    var name by remember { mutableStateOf("") }
+    var about by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Ink).padding(24.dp)) {
+        TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
+        Spacer(Modifier.height(26.dp))
+        Text("Create your profile", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("One-time setup. No password, no OTP.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(30.dp))
+        Box(Modifier.size(82.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))),
+            Alignment.Center) {
+            Icon(Icons.Default.Person, null, tint = Ink, modifier = Modifier.size(42.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Your name *", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(value = name, onValueChange = { name = it.take(32) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Enter your display name") },
+            shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = Aqua, unfocusedBorderColor = Panel2,
+                focusedContainerColor = Panel, unfocusedContainerColor = Panel
+            ))
+        Spacer(Modifier.height(17.dp))
+        Text("About (optional)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(value = about, onValueChange = { about = it.take(100) },
+            modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 3,
+            placeholder = { Text("A little about you…") },
+            shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = Aqua, unfocusedBorderColor = Panel2,
+                focusedContainerColor = Panel, unfocusedContainerColor = Panel
+            ))
+        Spacer(Modifier.weight(1f))
+        Button(onClick = { if (name.isNotBlank()) onSave(name, about) },
+            enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(
+                containerColor = Aqua, contentColor = Ink)) {
+            Text("Continue to Nexa", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun ActiveScreen(
+    name: String, online: Boolean, fg: Color, muted: Color, panel: Color,
+    padding: PaddingValues, onOnlineChange: (Boolean) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("NEXA CHAT", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Text("Private conversations. Direct connections.", color = muted, fontSize = 11.sp)
+                    Text("Discover", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Find people who are online now", color = muted, fontSize = 11.sp)
                 }
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
-                    .background(Brush.linearGradient(listOf(Aqua, Violet))), Alignment.Center) {
-                    Icon(Icons.Default.Forum, null, tint = Ink)
-                }
-            }
-        }
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF173D48), Color(0xFF302858), Color(0xFF172236))))
-                .padding(22.dp)) {
-                Text("REAL-TIME • PEER TO PEER", color = Aqua, fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("Talk. See. Share.\nDirectly.", color = Color.White, fontSize = 30.sp,
-                    lineHeight = 35.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(9.dp))
-                Text("Voice calls, video calls, photos and voice messages — without a message archive.",
-                    color = Color(0xFFD0D8E7), fontSize = 12.sp, lineHeight = 18.sp)
-                Spacer(Modifier.height(18.dp))
-                Button(onClick = onStart, shape = RoundedCornerShape(15.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Aqua, contentColor = Ink)) {
-                    Text("Start chatting", fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Default.ArrowForward, null)
+                Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
+                    Icon(Icons.Default.Explore, null, tint = Ink)
                 }
             }
         }
         item {
-            Text("Your communication tools", color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FeatureTile("Voice call", "Clear audio", Icons.Default.Call, fg, muted, panel, Modifier.weight(1f), onCalls)
-                FeatureTile("Video call", "Face to face", Icons.Default.Videocam, fg, muted, panel, Modifier.weight(1f), onStart)
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FeatureTile("Voice message", "Speak instead of typing", Icons.Default.Mic, fg, muted, panel, Modifier.weight(1f), onStart)
-                FeatureTile("Photo sharing", "Send in a chat", Icons.Default.Image, fg, muted, panel, Modifier.weight(1f), onStart)
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(15.dp),
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(panel).padding(15.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Lock, null, tint = Violet)
-                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Your visibility", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(if (online) "You appear online by default" else "You are hidden from discovery",
+                        color = muted, fontSize = 10.sp)
+                }
+                Switch(checked = online, onCheckedChange = onOnlineChange)
+            }
+        }
+        item {
+            OutlinedTextField(value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Search people") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                shape = RoundedCornerShape(16.dp))
+        }
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(panel).padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(62.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
+                    Icon(Icons.Default.Radar, null, tint = Aqua, modifier = Modifier.size(31.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(if (online) "You're ready to connect" else "You're offline",
+                    color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Live people discovery will appear here when the signaling service is deployed and connected. No demo users are shown.",
+                    color = muted, fontSize = 11.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Shield, null, tint = Violet)
+                Spacer(Modifier.width(10.dp))
                 Column {
-                    Text("No permanent message storage", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("This preview keeps messages in memory only.", color = muted, fontSize = 10.sp)
+                    Text("Private by design", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text("Only temporary presence and connection signaling are planned for the server.",
+                        color = muted, fontSize = 10.sp)
                 }
             }
         }
@@ -181,169 +330,166 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun FeatureTile(
-    title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    fg: Color, muted: Color, panel: Color, modifier: Modifier, onClick: () -> Unit
+private fun ConnectionsScreen(
+    contacts: List<Contact>, fg: Color, muted: Color, panel: Color,
+    onOpen: (Contact) -> Unit, onRemove: (Contact) -> Unit, padding: PaddingValues
 ) {
-    Column(modifier.clip(RoundedCornerShape(20.dp)).background(panel).clickable(onClick = onClick).padding(15.dp)) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Panel2), Alignment.Center) {
-            Icon(icon, null, tint = Aqua)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-        Spacer(Modifier.height(4.dp))
-        Text(detail, color = muted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun EmptyListScreen(
-    title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    fg: Color, muted: Color, padding: PaddingValues, onStart: () -> Unit
-) {
-    Column(Modifier.fillMaxSize().padding(padding).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(76.dp).clip(RoundedCornerShape(25.dp)).background(Panel2), Alignment.Center) {
-            Icon(icon, null, tint = Aqua, modifier = Modifier.size(34.dp))
-        }
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("Connections", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("People you have connected with", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
-        Text(title, color = fg, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(7.dp))
-        Text(description, color = muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onStart, shape = RoundedCornerShape(14.dp)) { Text("Start now") }
+        if (contacts.isEmpty()) EmptyState("No connections yet", "When you connect with someone, their profile will stay in this list on this device.", Icons.Default.PeopleAlt, fg, muted)
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            items(contacts, key = { it.id }) { contact ->
+                ContactRow(contact, fg, muted, panel, onOpen) {
+                    onRemove(contact)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun ChatScreen(
-    messages: MutableList<ChatMessage>, fg: Color, muted: Color, panel: Color,
-    onBack: () -> Unit, onVoiceCall: () -> Unit, onVideoCall: () -> Unit
+private fun InboxScreen(
+    contacts: List<Contact>, fg: Color, muted: Color, panel: Color,
+    onOpen: (Contact) -> Unit, padding: PaddingValues
 ) {
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("Inbox", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Your connected people, without chat history", color = muted, fontSize = 11.sp)
+        Spacer(Modifier.height(18.dp))
+        if (contacts.isEmpty()) EmptyState("Your inbox is waiting", "People you connect with will appear here. Their names remain on this phone; messages are never saved.", Icons.Default.ChatBubbleOutline, fg, muted)
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            items(contacts, key = { it.id }) { contact ->
+                ContactRow(contact, fg, muted, panel, onOpen) { }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactRow(
+    contact: Contact, fg: Color, muted: Color, panel: Color,
+    onOpen: (Contact) -> Unit, onRemove: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel)
+        .clickable { onOpen(contact) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(46.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
+            Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(contact.about.ifBlank { "Connected contact" }, color = muted, fontSize = 10.sp, maxLines = 1)
+        }
+        IconButton(onClick = onRemove) { Icon(Icons.Default.MoreVert, null, tint = muted) }
+    }
+}
+
+@Composable
+private fun ChatScreen(contact: Contact, fg: Color, muted: Color, panel: Color, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
+    val messages = remember { mutableStateListOf<ChatMessage>() }
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 8.dp, vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 7.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = fg) }
-            Box(Modifier.size(38.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
-                Icon(Icons.Default.Person, null, tint = Aqua)
+            Box(Modifier.size(39.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
+                Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("New conversation", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("Not connected", color = muted, fontSize = 10.sp)
+                Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Private connection", color = muted, fontSize = 10.sp)
             }
-            IconButton(onClick = onVoiceCall) { Icon(Icons.Default.Call, null, tint = Aqua) }
-            IconButton(onClick = onVideoCall) { Icon(Icons.Default.Videocam, null, tint = Aqua) }
+            IconButton(onClick = { }) { Icon(Icons.Default.Call, null, tint = Aqua) }
+            IconButton(onClick = { }) { Icon(Icons.Default.Videocam, null, tint = Aqua) }
         }
-        if (messages.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(12.dp))
-                Text("A temporary conversation", color = fg, fontWeight = FontWeight.Bold)
-                Text("Messages disappear when this session ends.", color = muted, fontSize = 11.sp)
-            }
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
-                contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(messages) { message ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
-                        Text(message.body, Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(17.dp))
-                            .background(if (message.mine) Color(0xFF20514F) else panel).padding(13.dp),
-                            color = fg, fontSize = 13.sp)
-                    }
+        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.height(10.dp))
+            Text("Temporary chat", color = fg, fontWeight = FontWeight.Bold)
+            Text("Messages in this preview stay in memory only.\nP2P transport is not connected yet.",
+                color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
+            if (messages.isNotEmpty()) {
+                messages.forEach { msg ->
+                    Text(msg.body, color = fg, modifier = Modifier.padding(6.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(Panel2).padding(10.dp))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { }) { Icon(Icons.Default.Add, null, tint = muted) }
-            BasicTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f)
-                .clip(RoundedCornerShape(18.dp)).background(Panel2).padding(horizontal = 14.dp, vertical = 12.dp),
-                textStyle = androidx.compose.ui.text.TextStyle(color = fg, fontSize = 13.sp),
-                decorationBox = { inner ->
-                    if (draft.isEmpty()) Text("Write a message…", color = muted, fontSize = 12.sp)
-                    inner()
-                })
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
             IconButton(onClick = {
-                val value = draft.trim()
-                if (value.isNotEmpty()) {
-                    messages.add(ChatMessage(value, true))
-                    draft = ""
-                }
+                if (draft.isNotBlank()) { messages.add(ChatMessage(draft.trim(), true)); draft = "" }
             }) { Icon(Icons.Default.Send, null, tint = Aqua) }
         }
     }
 }
 
 @Composable
-private fun CallScreen(fg: Color, muted: Color, onEnd: () -> Unit, video: Boolean) {
-    Column(Modifier.fillMaxSize().background(Color(0xFF080D17)).padding(26.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (video) "Video call" else "Voice call", color = fg, fontSize = 13.sp)
-            Spacer(Modifier.height(54.dp))
-            Box(Modifier.size(112.dp).clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Aqua, Violet))), Alignment.Center) {
-                Icon(Icons.Default.Person, null, tint = Ink, modifier = Modifier.size(56.dp))
+private fun ProfileScreen(
+    name: String, about: String, online: Boolean, dark: Boolean, fg: Color, muted: Color,
+    panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
+    onSave: (String, String) -> Unit, padding: PaddingValues
+) {
+    var editName by remember(name) { mutableStateOf(name) }
+    var editAbout by remember(about) { mutableStateOf(about) }
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Your profile is stored on this device", color = muted, fontSize = 11.sp)
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(58.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))),
+                Alignment.Center) {
+                Text(name.take(1).uppercase(), color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(20.dp))
-            Text("Waiting for peer", color = fg, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Signaling and WebRTC connection are not connected yet.", color = muted,
-                fontSize = 11.sp, textAlign = TextAlign.Center)
+            Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(if (online) "Online by default" else "Offline", color = if (online) Aqua else muted, fontSize = 10.sp)
+            }
+            Switch(checked = online, onCheckedChange = onOnlineChange)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledIconButton(onClick = { }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Panel2)) {
-                Icon(Icons.Default.MicOff, null)
-            }
-            FilledIconButton(onClick = onEnd,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFE54858)),
-                modifier = Modifier.size(64.dp)) {
-                Icon(Icons.Default.CallEnd, null)
-            }
-            FilledIconButton(onClick = { }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Panel2)) {
-                Icon(Icons.Default.Videocam, null)
-            }
+        Spacer(Modifier.height(15.dp))
+        OutlinedTextField(value = editName, onValueChange = { editName = it.take(32) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Display name") }, singleLine = true)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = editAbout, onValueChange = { editAbout = it.take(100) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("About") }, maxLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = { if (editName.isNotBlank()) onSave(editName.trim(), editAbout.trim()) },
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.DarkMode, null, tint = Violet)
+            Text("Dark appearance", Modifier.weight(1f).padding(start = 10.dp), color = fg)
+            Switch(checked = dark, onCheckedChange = onDarkChange)
         }
+        Spacer(Modifier.height(18.dp))
+        Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("Only your profile and connected contact names are saved locally. Chat messages, images, voice notes and call history are not stored. Clearing app data or uninstalling removes your local profile and contacts.",
+            color = muted, fontSize = 11.sp, lineHeight = 17.sp)
+        Spacer(Modifier.height(16.dp))
+        Text("Nexa Connect • Android", color = muted, fontSize = 10.sp)
     }
 }
 
 @Composable
-private fun ProfileScreen(
-    dark: Boolean, setDark: (Boolean) -> Unit, fg: Color, muted: Color, panel: Color, padding: PaddingValues
+private fun EmptyState(
+    title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    fg: Color, muted: Color
 ) {
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-        Text("Profile & privacy", color = fg, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("Control your app experience.", color = muted, fontSize = 12.sp)
-        Spacer(Modifier.height(22.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
-                Icon(Icons.Default.Person, null, tint = Aqua, modifier = Modifier.size(28.dp))
-            }
-            Spacer(Modifier.width(13.dp))
-            Column {
-                Text("Guest profile", color = fg, fontWeight = FontWeight.SemiBold)
-                Text("Account setup will be added with peer identity.", color = muted, fontSize = 10.sp)
-            }
+    Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(68.dp).clip(RoundedCornerShape(23.dp)).background(Panel2), Alignment.Center) {
+            Icon(icon, null, tint = Aqua, modifier = Modifier.size(31.dp))
         }
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(15.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.DarkMode, null, tint = Violet)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Dark appearance", color = fg, fontWeight = FontWeight.SemiBold)
-                Text("Switch dark and light theme", color = muted, fontSize = 10.sp)
-            }
-            Switch(checked = dark, onCheckedChange = setDark)
-        }
-        Spacer(Modifier.height(18.dp))
-        Text("Privacy mode", color = fg, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text("No database, no message archive and no call history. Session content stays in RAM and is cleared when the app process ends.",
-            color = muted, fontSize = 12.sp, lineHeight = 18.sp)
-        Spacer(Modifier.height(18.dp))
-        Text("Nexa Chat • Preview 2.0.0", color = muted, fontSize = 10.sp)
+        Spacer(Modifier.height(15.dp))
+        Text(title, color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(detail, color = muted, fontSize = 11.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
     }
 }
