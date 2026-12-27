@@ -117,14 +117,14 @@ object NexaAuth {
         return "$SUPABASE_URL/storage/v1/object/public/nexa-avatars/$path"
     }
 
-    fun upsertProfile(context: Context, displayName: String, about: String, gender: String, age: Int, avatarUrl: String) {
+    fun upsertProfile(context: Context, displayName: String, about: String, gender: String, age: Int, avatarUrl: String, discoverable: Boolean = true) {
         val token = accessToken(context)
         val id = userId(context)
         if (token.isBlank() || id.isBlank()) return
         val row = org.json.JSONArray().put(JSONObject().put("id", id)
             .put("display_name", displayName.take(32)).put("about", about.take(100))
             .put("gender", gender).put("age", age).put("avatar_url", avatarUrl)
-            .put("is_discoverable", true))
+            .put("is_discoverable", discoverable))
         val req = Request.Builder().url(SUPABASE_URL + "/rest/v1/profiles?on_conflict=id")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer " + token)
             .addHeader("Content-Type", "application/json").addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
