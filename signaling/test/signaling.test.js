@@ -115,7 +115,27 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
       row.id = randomUUID();
       stored.push(row);
       res.writeHead(201, { "content-type": "application/json" });
+      row.status = "sent";
       res.end(JSON.stringify([row]));
+      return;
+    }
+    if (req.method === "PATCH" && req.url.startsWith("/rest/v1/chat_messages?")) {
+      const url = new URL(req.url, "http://localhost");
+      const sender = url.searchParams.get("sender_id")?.slice(4);
+      const recipient = url.searchParams.get("recipient_id")?.slice(4);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const changed = stored.filter(row => (!sender || row.sender_id === sender) && (!recipient || row.recipient_id === recipient) && (url.searchParams.get("status") !== "neq.read" || row.status !== "read"));
+      changed.forEach(row => Object.assign(row, body));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(req.headers.prefer === "return=minimal" ? "" : JSON.stringify(changed));
+      return;
+    }
+    if (req.method === "PATCH" && req.url.startsWith("/rest/v1/chat_messages?id=eq.")) {
+      const id = decodeURIComponent(req.url.split("id=eq.")[1]);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+      const row = stored.find(item => item.id === id);
+      if (row) Object.assign(row, body);
+      res.writeHead(204); res.end();
       return;
     }
     if (req.method === "GET" && req.url.startsWith("/rest/v1/chat_messages?")) {
@@ -183,16 +203,22 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
     assert.equal(delivered.from, "user-alpha-0001");
     assert.deepEqual(delivered.payload, { text: "hello" });
     assert.equal(acknowledgement.id, delivered.id);
+    assert.equal(acknowledgement.status, "delivered");
+    assert.equal(stored[0].status, "delivered");
     assert.equal(stored.length, 1);
     const retentionMs = Date.parse(stored[0].expires_at) - Date.parse(stored[0].created_at);
     assert.ok(retentionMs >= 12 * 60 * 60 * 1000 - 1000 && retentionMs <= 12 * 60 * 60 * 1000 + 1000);
 
     const history = waitFor(a, "chat-history");
+    const readReceipt = waitFor(b, "chat-read");
     await delay(30);
     a.send(JSON.stringify({ type: "chat-history", with: "user-bravo-0002" }));
     const historyEvent = await history;
     assert.equal(historyEvent.messages.length, 1);
     assert.deepEqual(historyEvent.messages[0].payload, { text: "hello" });
+    const receipt = await readReceipt;
+    assert.deepEqual(receipt.ids, [delivered.id]);
+    assert.equal(stored[0].status, "read");
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
