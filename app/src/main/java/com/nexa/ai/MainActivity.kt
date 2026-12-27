@@ -946,7 +946,9 @@ private fun InboxScreen(
         else if (filteredContacts.isEmpty()) EmptyState("No matches", "Try another name or message keyword.", Icons.Default.Search, fg, muted)
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             items(filteredContacts, key = { it.id }) { contact ->
-                val lastMessage = messages[contact.id]?.lastOrNull()
+                val conversation = messages[contact.id].orEmpty()
+                val lastMessage = conversation.lastOrNull()
+                val unreadCount = conversation.count { !it.mine && it.status != "read" }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel)
                     .clickable { onOpen(contact) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     AvatarView(contact.avatarUrl, contact.name, 46.dp)
@@ -955,6 +957,7 @@ private fun InboxScreen(
                         Text(lastMessage?.body?.ifBlank { "Attachment" } ?: contact.about.ifBlank { "Open temporary chat" },
                             color = muted, fontSize = 10.sp, maxLines = 1)
                     }
+                    if (unreadCount > 0) Box(Modifier.padding(end = 6.dp).size(21.dp).clip(CircleShape).background(Aqua), contentAlignment = Alignment.Center) { Text(unreadCount.coerceAtMost(99).toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                     Icon(Icons.Default.ChevronRight, null, tint = muted)
                 }
             }
