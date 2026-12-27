@@ -141,7 +141,11 @@ function removePeer(ws) {
 async function handlePeerMessage(ws, data) {
   if (data.type === "register") {
     if (ws.userId) return send(ws, { type: "error", code: "ALREADY_REGISTERED" });
-    const id = String(data.profile?.id || "").trim();
+    const suppliedId = String(data.profile?.id || "").trim();
+    const id = process.env.NODE_ENV === "test" ? suppliedId : String(ws.authenticatedUserId || "");
+    if (!id || (process.env.NODE_ENV !== "test" && suppliedId && suppliedId !== id)) {
+      return send(ws, { type: "error", code: "IDENTITY_MISMATCH" });
+    }
     const name = String(data.profile?.name || "").trim().slice(0, 32);
     const about = String(data.profile?.about || "").trim().slice(0, 100);
     if (!/^[a-zA-Z0-9-]{12,64}$/.test(id) || !name) {
@@ -331,16 +335,46 @@ const wss = new WebSocketServer({
   perMessageDeflate: false
 });
 
-server.on("upgrade", (req, socket, head) => {
+server.on("upgrade", async (req, socket, head) => {
   if (req.url !== "/signal") {
     socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
     socket.destroy();
     return;
   }
+  let authenticatedUserId = "";
+  if (process.env.NODE_ENV === "test") {
+    // Isolated test-only identity mode; never enabled by the Render service.
+    authenticatedUserId = "test-mode";
+  } else {
+    const authorization = String(req.headers.authorization || "");
+    const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    if (!token || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    try {
+      const authResponse = await fetch(SUPABASE_URL + "/auth/v1/user", {
+        headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + token }
+      });
+      if (!authResponse.ok) throw new Error("Invalid Supabase access token");
+      const authUser = await authResponse.json();
+      authenticatedUserId = String(authUser.id || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(authenticatedUserId)) {
+        throw new Error("Invalid authenticated user id");
+      }
+    } catch {
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+  }
+  req.authenticatedUserId = authenticatedUserId;
   wss.handleUpgrade(req, socket, head, ws => wss.emit("connection", ws, req));
 });
 
-wss.on("connection", ws => {
+wss.on("connection", (ws, req) => {
+  ws.authenticatedUserId = req.authenticatedUserId || "";
   ws.isAlive = true;
   ws.lastMessageAt = 0;
   ws.on("pong", () => { ws.isAlive = true; });
