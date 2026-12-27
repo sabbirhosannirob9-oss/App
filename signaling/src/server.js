@@ -19,6 +19,7 @@ const onlineUsers = new Map(); // userId -> { ws, profile, status, awaySince }
 const requests = new Map();    // requestId -> { from, to, createdAt }
 const connections = new Map(); // userId -> Set(peerId); RAM only.
 const pushTokens = new Map(); // userId -> FCM token; RAM only.
+const translationUsage = new Map(); // userId -> { windowStartedAt, count }
 let firebaseMessaging = null;
 try {
   const rawCredentials = process.env.FCM_SERVICE_ACCOUNT_JSON;
@@ -336,6 +337,14 @@ const server = http.createServer(async (req, res) => {
       if (!userId) throw new Error("Missing user id");
     } catch {
       res.writeHead(401); res.end(JSON.stringify({ error: "UNAUTHORIZED" })); return;
+    }
+    const now = Date.now();
+    const usage = translationUsage.get(userId) || { windowStartedAt: now, count: 0 };
+    if (now - usage.windowStartedAt >= 60000) { usage.windowStartedAt = now; usage.count = 0; }
+    usage.count += 1;
+    translationUsage.set(userId, usage);
+    if (usage.count > 30) {
+      res.writeHead(429); res.end(JSON.stringify({ error: "TRANSLATION_RATE_LIMIT" })); return;
     }
     try {
       let raw = "";
