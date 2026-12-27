@@ -811,7 +811,7 @@ private fun ActiveScreen(
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("Private by design", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Text("Only temporary presence and connection signaling are planned for the server.",
+                    Text("Only your selected profile details are public to signed-in users. Chats and calls are not stored.",
                         color = muted, fontSize = 10.sp)
                 }
             }
@@ -1091,7 +1091,7 @@ private fun ProfileScreen(
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Your profile is stored on this device", color = muted, fontSize = 11.sp)
+        Text("Your chosen profile details appear in Discover.", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1260,7 +1260,7 @@ private fun ProfileScreen(
         )
         Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("Only your profile and connected contact names are saved locally. Chat messages, images, voice notes and call history are not stored. Clearing app data or uninstalling removes your local profile and contacts.",
+        Text("Your Discover profile is stored in your account. Connected contact names stay on this phone. Chat messages, images, voice notes and call history are not stored.",
             color = muted, fontSize = 11.sp, lineHeight = 17.sp)
         Spacer(Modifier.height(16.dp))
         Text("Nexa Connect • Android", color = muted, fontSize = 10.sp)
