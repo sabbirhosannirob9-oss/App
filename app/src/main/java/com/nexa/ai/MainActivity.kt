@@ -98,11 +98,12 @@ private fun NexaConnectApp() {
     val incomingRequests = remember { mutableStateListOf<Pair<String, Contact>>() }
     val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
     val signaling = remember {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
                 when (event.optString("type")) {
-                    "registered" -> signaling.syncConnections(contacts.map { it.id })
+                    "registered" -> signalingRef[0]?.syncConnections(contacts.map { it.id })
                     "presence-list" -> {
                         activeUsers.clear()
                         val users = event.optJSONArray("users") ?: JSONArray()
@@ -135,7 +136,7 @@ private fun NexaConnectApp() {
                 }
             } },
             onState = { state -> mainHandler.post { signalState = state } }
-        )
+        ).also { signalingRef[0] = it }
     }
     var onboardingStep by remember { mutableStateOf(0) }
 
