@@ -1,0 +1,89 @@
+package com.nexa.ai
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Ephemeral WebSocket signaling transport. It relays live events only;
+ * it never writes messages or media to disk or a database.
+ */
+class SignalingClient(
+    private val onEvent: (JSONObject) -> Unit,
+    private val onState: (String) -> Unit
+) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(25, TimeUnit.SECONDS)
+        .build()
+    @Volatile private var socket: WebSocket? = null
+
+    fun connect(url: String, id: String, name: String, about: String) {
+        close()
+        if (!url.startsWith("wss://") && !url.startsWith("ws://")) {
+            onState("Invalid signaling URL")
+            return
+        }
+        onState("Connecting…")
+        val request = Request.Builder().url(url.trim()).build()
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                onState("Connected")
+                webSocket.send(JSONObject()
+                    .put("type", "register")
+                    .put("profile", JSONObject().put("id", id).put("name", name).put("about", about))
+                    .toString())
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching { JSONObject(text) }.onSuccess(onEvent)
+            }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                // Binary payloads are not used by the signaling protocol.
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                onState("Disconnecting")
+                webSocket.close(code, reason)
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                onState("Offline")
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                onState("Connection failed: ${t.message ?: "network error"}")
+            }
+        })
+    }
+
+    fun send(value: JSONObject): Boolean = socket?.send(value.toString()) == true
+
+    fun setVisibility(online: Boolean) {
+        send(JSONObject().put("type", "set-visibility").put("online", online))
+    }
+    fun updateProfile(name: String, about: String) {
+        send(JSONObject().put("type", "profile-update")
+            .put("profile", JSONObject().put("name", name).put("about", about)))
+    }
+    fun requestConnection(userId: String) {
+        send(JSONObject().put("type", "connect-request").put("to", userId))
+    }
+    fun respondConnection(requestId: String, accept: Boolean) {
+        send(JSONObject().put("type", "connect-response")
+            .put("requestId", requestId).put("accept", accept))
+    }
+    fun sendChat(userId: String, text: String) {
+        send(JSONObject().put("type", "chat").put("to", userId)
+            .put("payload", JSONObject().put("text", text)))
+    }
+    fun sendSignal(type: String, userId: String, payload: JSONObject = JSONObject()) {
+        send(JSONObject().put("type", type).put("to", userId).put("payload", payload))
+    }
+    fun close() {
+        socket?.close(1000, "User disconnected")
+        socket = null
+    }
+}
