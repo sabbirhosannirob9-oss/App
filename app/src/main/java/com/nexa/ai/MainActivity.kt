@@ -519,7 +519,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 onGenderVerification = { genderEvidencePicker.launch("image/*") },
                 onLocationVerification = { locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                 onBack = { onboardingStep = 2 },
-                onSave = { name, about, gender, age, avatarUri ->
+                onSave = { name, about, gender, age, avatarUri, selectedPreset ->
                     profileSaveError = ""
                     profileSaving = true
                     Thread {
@@ -844,7 +844,7 @@ private fun ProfileSetupScreen(
     fg: Color, muted: Color, panel: Color, saving: Boolean, saveError: String,
     verificationStatuses: Map<String, String>, verificationMessage: String,
     onGenderVerification: () -> Unit, onLocationVerification: () -> Unit,
-    onBack: () -> Unit, onSave: (String, String, String, Int, Uri?) -> Unit
+    onBack: () -> Unit, onSave: (String, String, String, Int, Uri?, Int) -> Unit
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
@@ -961,7 +961,7 @@ private fun ProfileSetupScreen(
         if (saveError.isNotBlank()) Text(saveError, color = Color(0xFFFF9A9A), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(24.dp))
         Button(onClick = {
-            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
+            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, avatarUri, selectedPreset)
         }, enabled = name.isNotBlank() && age != null && age in 18..99 && !saving,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
