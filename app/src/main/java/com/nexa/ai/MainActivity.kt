@@ -56,6 +56,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
+import org.webrtc.PeerConnection
 
 private val Ink = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
@@ -151,6 +152,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
     var serverUrl by remember { mutableStateOf(LocalProfile.serverUrl(context)) }
     var signalState by remember { mutableStateOf("Not connected") }
+    var rtcIceServers by remember { mutableStateOf<List<PeerConnection.IceServer>>(emptyList()) }
     val activeUsers = remember { mutableStateListOf<Contact>() }
     val incomingRequests = remember { mutableStateListOf<Pair<String, Contact>>() }
     val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
@@ -503,7 +505,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                     val manager = WebRtcCallManager(context, pending.first.id, wantsVideo,
                                         sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
                                         onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
-                                        onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
+                                        onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } },
+                                     iceServers = rtcIceServers)
                                     callManagerRef[0] = manager
                                     speakerOn = wantsVideo
                                     manager.setSpeakerEnabled(wantsVideo)
