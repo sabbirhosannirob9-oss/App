@@ -32,8 +32,8 @@ import java.util.UUID
 private val Ink = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
 private val Panel2 = Color(0xFF1B2A3E)
-private val Aqua = Color(0xFF63E6D0)
-private val Violet = Color(0xFF9B8CFF)
+private val Aqua = Color(0xFFB45CFF)
+private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
 private data class Contact(val id: String, val name: String, val about: String = "")
@@ -88,7 +88,7 @@ private fun NexaConnectApp() {
     var tab by remember { mutableStateOf("Active") }
     var selectedContact by remember { mutableStateOf<Contact?>(null) }
     var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
-    var showIntro by remember { mutableStateOf(true) }
+    var onboardingStep by remember { mutableStateOf(0) }
 
     val bg = if (dark) Ink else Color(0xFFF3F6FA)
     val panel = if (dark) Panel else Color.White
@@ -103,11 +103,13 @@ private fun NexaConnectApp() {
         primary = Color(0xFF087F78), secondary = Color(0xFF6554C0)
     )) {
         if (!profileReady) {
-            if (showIntro) IntroScreen(
-                onContinue = { showIntro = false }, fg = fg, muted = secondary, dark = dark
+            if (onboardingStep < 3) IntroScreen(
+                page = onboardingStep,
+                onContinue = { onboardingStep = (onboardingStep + 1).coerceAtMost(3) },
+                fg = fg, muted = secondary, dark = dark
             ) else ProfileSetupScreen(
                 fg = fg, muted = secondary, panel = panel,
-                onBack = { showIntro = true },
+                onBack = { onboardingStep = 2 },
                 onSave = { name, about ->
                     LocalProfile.save(context, name, about)
                     profileName = name.trim()
@@ -180,37 +182,54 @@ private fun NexaConnectApp() {
 }
 
 @Composable
-private fun IntroScreen(onContinue: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
-    Box(Modifier.fillMaxSize().background(Ink).padding(26.dp)) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(118.dp).clip(RoundedCornerShape(36.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF5C38C9), Color(0xFF00CDBD)))),
-                Alignment.Center) {
-                Icon(Icons.Default.Forum, null, tint = Color.White, modifier = Modifier.size(58.dp))
+private fun IntroScreen(page: Int, onContinue: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
+    val titles = listOf("Nexa Connect", "Chat Freely", "Call Anyone")
+    val subtitles = listOf(
+        "Meet new people, make real connections in a secure and private way.",
+        "Send text, share images and voice messages instantly.",
+        "Enjoy voice and video calls with your connections."
+    )
+    val details = listOf(
+        "Connect • Chat • Call",
+        "Text • Images • Voice messages",
+        "Private voice • Video calls"
+    )
+    val icons = listOf(Icons.Default.PeopleAlt, Icons.Default.Forum, Icons.Default.Videocam)
+    Box(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(Color(0xFF09051B), Color(0xFF10052A), Color(0xFF050713)))
+    ).padding(horizontal = 26.dp, vertical = 30.dp)) {
+        Column(Modifier.align(Alignment.Center).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(150.dp).clip(RoundedCornerShape(42.dp)).background(
+                Brush.linearGradient(listOf(Color(0xFFB000FF), Color(0xFF4B16FF), Color(0xFF172DFF)))
+            ), Alignment.Center) {
+                Icon(icons[page], null, tint = Color.White, modifier = Modifier.size(76.dp))
             }
-            Spacer(Modifier.height(34.dp))
-            Text("NEXA CONNECT", color = Color.White, fontSize = 13.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            Spacer(Modifier.height(13.dp))
-            Text("Real connections.\nNo digital footprint.", color = Color.White,
-                fontSize = 31.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(13.dp))
-            Text("Meet people who are online, connect privately, and talk directly with voice, video, photos and messages.",
-                color = Color(0xFFB7C3D5), fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(26.dp))
-            listOf("No password or phone number", "No saved conversations or call history", "Your connection list stays on this device").forEach {
-                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CheckCircle, null, tint = Aqua, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(it, color = Color(0xFFD9E1ED), fontSize = 12.sp)
+            Spacer(Modifier.height(38.dp))
+            Text(titles[page], color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Text(details[page], color = Color(0xFFD7C7FF), fontSize = 13.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            Text(subtitles[page], color = Color(0xFFB9B4CC), fontSize = 14.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(36.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(3) { index ->
+                    Box(Modifier.size(if (index == page) 11.dp else 9.dp).clip(CircleShape)
+                        .background(if (index == page) Color(0xFFB000FF) else Color(0xFF393052)))
                 }
             }
         }
-        Button(onClick = onContinue, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(17.dp), colors = ButtonDefaults.buttonColors(containerColor = Aqua, contentColor = Ink)) {
-            Text("Set up my profile", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(8.dp))
+        Button(onClick = onContinue, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF7515F5), contentColor = Color.White
+            )) {
+            Text(if (page == 2) "Get Started" else "Next", fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(9.dp))
             Icon(Icons.Default.ArrowForward, null)
+        }
+        if (page < 2) {
+            TextButton(onClick = { onContinue(); onContinue() }, modifier = Modifier.align(Alignment.TopEnd)) {
+                Text("Skip", color = Color(0xFFB9A9D8))
+            }
         }
     }
 }
