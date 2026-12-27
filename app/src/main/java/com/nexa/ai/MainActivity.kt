@@ -56,7 +56,6 @@ import com.google.firebase.messaging.FirebaseMessaging
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
-import org.webrtc.PeerConnection
 
 private val Ink = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
@@ -153,75 +152,18 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
     var serverUrl by remember { mutableStateOf(LocalProfile.serverUrl(context)) }
     var signalState by remember { mutableStateOf("Not connected") }
-    var rtcIceServers by remember { mutableStateOf<List<PeerConnection.IceServer>>(emptyList()) }
     val activeUsers = remember { mutableStateListOf<Contact>() }
     val incomingRequests = remember { mutableStateListOf<Pair<String, Contact>>() }
     val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
     val typingUsers = remember { mutableStateMapOf<String, Boolean>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
-    val callManagerRef = remember { arrayOfNulls<WebRtcCallManager>(1) }
-    var activeCall by remember { mutableStateOf<Contact?>(null) }
-    var incomingOffer by remember { mutableStateOf<Pair<Contact, JSONObject>?>(null) }
-    var callStatus by remember { mutableStateOf("Calling…") }
-    var callVideo by remember { mutableStateOf(false) }
-    var microphoneOn by remember { mutableStateOf(true) }
-    var cameraOn by remember { mutableStateOf(true) }
-    var speakerOn by remember { mutableStateOf(false) }
-    var remoteVideoTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
-    var queuedCall by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
-    var queuedIncomingOffer by remember { mutableStateOf<Pair<Contact, JSONObject>?>(null) }
-    val callPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val request = queuedCall
-        val incoming = queuedIncomingOffer
-        queuedCall = null
-        queuedIncomingOffer = null
-        val wantsVideo = incoming?.second?.optString("mode") == "video" || request?.second == true
-        if ((request != null || incoming != null) && grants[Manifest.permission.RECORD_AUDIO] == true &&
-            (!wantsVideo || grants[Manifest.permission.CAMERA] == true)) {
-            val peer = incoming?.first ?: request!!.first
-            callVideo = wantsVideo
-            activeCall = peer
-            val manager = WebRtcCallManager(context, peer.id, wantsVideo,
-                sendSignal = { type, to, payload -> signalingRef[0]?.sendSignal(type, to, payload) },
-                onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
-                onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } },
-                iceServers = rtcIceServers
-            )
-            callManagerRef[0] = manager
-            speakerOn = wantsVideo
-            manager.setSpeakerEnabled(wantsVideo)
-            if (incoming != null) {
-                manager.acceptOffer(incoming.second)
-                incomingOffer = null
-            } else { NexaAlerts.startRingbackTone(context); manager.createOffer() }
-        } else {
-            callStatus = if (wantsVideo) "Microphone and camera permission required" else "Microphone permission required"
-        }
-    }
     val signaling = remember {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
                 when (event.optString("type")) {
                     "registered" -> {
-                        val servers = event.optJSONArray("iceServers") ?: JSONArray()
-                        val parsedServers = mutableListOf<PeerConnection.IceServer>()
-                        for (i in 0 until servers.length()) {
-                            val item = servers.optJSONObject(i) ?: continue
-                            val urls = item.optJSONArray("urls") ?: JSONArray()
-                            val urlList = (0 until urls.length()).mapNotNull { urls.optString(it).takeIf { value -> value.isNotBlank() } }
-                            if (urlList.isEmpty()) continue
-                            val builder = PeerConnection.IceServer.builder(urlList)
-                            val username = item.optString("username")
-                            val credential = item.optString("credential")
-                            if (username.isNotBlank()) builder.setUsername(username)
-                            if (credential.isNotBlank()) builder.setPassword(credential)
-                            parsedServers.add(builder.createIceServer())
-                        }
-                        rtcIceServers = parsedServers
-                        signalState = if (event.optBoolean("turnConfigured")) "Connected · TURN ready" else "Connected · STUN only"
+                        signalState = "Connected"
                         signalingRef[0]?.syncConnections(contacts.map { it.id })
                         FirebaseMessaging.getInstance().token
                             .addOnSuccessListener { token -> signalingRef[0]?.registerPushToken(token) }
@@ -284,26 +226,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             callManagerRef[0]?.close()
                             callManagerRef[0] = manager
                             manager.acceptOffer(payload)
-                        } else {
-                            incomingOffer = peer to payload
-                            callStatus = "Incoming call"
-                            val isVideoCall = payload.optString("mode") == "video"
-                            NexaAlerts.post(context, if (isVideoCall) "video_calls" else "voice_calls",
-                                if (isVideoCall) "Incoming video call" else "Incoming voice call", peer.name)
-                            NexaAlerts.startCallTone(context, isVideoCall)
                         }
-                    }
-                    "answer" -> { NexaAlerts.stopCallTone(); event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) } }
-                    "ice" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.addRemoteIce(it) }
-                    "bye" -> {
-                        NexaAlerts.stopCallTone()
-                        callManagerRef[0]?.close()
-                        callManagerRef[0] = null
-                        activeCall = null
-                        incomingOffer = null
-                        remoteVideoTrack = null
-                        callStatus = "Call ended"
-                    }
                     "typing" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: JSONObject()
@@ -415,7 +338,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); signaling.close(); callManagerRef[0]?.close() }
+        onDispose { lifecycle.removeObserver(observer); signaling.close() }
     }
     LaunchedEffect(selectedContact?.id) {
         selectedContact?.let { peer ->
@@ -493,66 +416,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     }
                 }
             ) { padding ->
-                if (activeCall != null || incomingOffer != null) {
-                    CallScreen(
-                        contact = activeCall ?: incomingOffer!!.first,
-                        incoming = incomingOffer != null && activeCall == null,
-                        video = callVideo || (incomingOffer != null && incomingOffer!!.second.optString("mode") == "video"),
-                        status = callStatus, microphoneOn = microphoneOn, cameraOn = cameraOn, speakerOn = speakerOn,
-                        remoteTrack = remoteVideoTrack,
-                        onSpeaker = {
-                            speakerOn = !speakerOn
-                            callManagerRef[0]?.setSpeakerEnabled(speakerOn)
-                        },
-                        onAttachRemoteRenderer = { renderer -> callManagerRef[0]?.attachRemoteRenderer(renderer) },
-                        onAttachLocalRenderer = { renderer -> callManagerRef[0]?.attachLocalRenderer(renderer) },
-                        onAccept = {
-                            NexaAlerts.stopCallTone()
-                            callStatus = "Connecting…"
-                            val pending = incomingOffer
-                            if (pending != null) {
-                                val wantsVideo = pending.second.optString("mode") == "video"
-                                val required = if (wantsVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                                    else arrayOf(Manifest.permission.RECORD_AUDIO)
-                                val missing = required.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                                if (missing.isNotEmpty()) {
-                                    queuedIncomingOffer = pending
-                                    callPermissionLauncher.launch(missing.toTypedArray())
-                                } else {
-                                    activeCall = pending.first
-                                    callVideo = wantsVideo
-                                    val manager = WebRtcCallManager(context, pending.first.id, wantsVideo,
-                                        sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
-                                        onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
-                                        onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } },
-                                     iceServers = rtcIceServers)
-                                    callManagerRef[0] = manager
-                                    speakerOn = wantsVideo
-                                    manager.setSpeakerEnabled(wantsVideo)
-                                    manager.acceptOffer(pending.second)
-                                    incomingOffer = null
-                                }
-                            }
-                        },
-                        onMute = {
-                            microphoneOn = !microphoneOn
-                            callManagerRef[0]?.setMicrophoneEnabled(microphoneOn)
-                        },
-                        onCamera = {
-                            cameraOn = !cameraOn
-                            callManagerRef[0]?.setCameraEnabled(cameraOn)
-                        },
-                        onFlipCamera = { callManagerRef[0]?.switchCamera() },
-                        onEnd = {
-                            NexaAlerts.stopCallTone()
-                            activeCall?.let { signaling.sendSignal("bye", it.id) }
-                            incomingOffer?.first?.let { signaling.sendSignal("bye", it.id) }
-                            callManagerRef[0]?.close()
-                            callManagerRef[0] = null
-                            activeCall = null; incomingOffer = null; remoteVideoTrack = null
-                        }
-                    )
-                } else if (selectedContact != null) {
+                if (selectedContact != null) {
                     ChatScreen(
                         contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
                         messages = liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() },
@@ -566,30 +430,6 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                         if (mime.startsWith("image/")) bytes else null,
                                         if (mime.startsWith("audio/")) bytes else null, mimeType = mime))
                             } else signalState = "Could not send attachment. Check connection, storage setup and 3 MB size limit."
-                        },
-                        onVoiceCall = { video ->
-                            val required = if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                                else arrayOf(Manifest.permission.RECORD_AUDIO)
-                            val missing = required.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                            if (missing.isNotEmpty()) {
-                                queuedCall = selectedContact!! to video
-                                callPermissionLauncher.launch(missing.toTypedArray())
-                            } else {
-                                val peer = selectedContact!!
-                                callManagerRef[0]?.close()
-                                callVideo = video; activeCall = peer
-                                val manager = WebRtcCallManager(context, peer.id, video,
-                                    sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
-                                    onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
-                                    onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } },
-                                        iceServers = rtcIceServers)
-                                callManagerRef[0] = manager
-                                speakerOn = video
-                                manager.setSpeakerEnabled(video)
-                                signaling.sendSignal("call-state", peer.id, JSONObject().put("mode", if (video) "video" else "voice"))
-                                NexaAlerts.startRingbackTone(context)
-                                manager.createOffer()
-                            }
                         },
                         onSend = { message ->
                             val peerId = selectedContact!!.id
@@ -1003,7 +843,7 @@ private fun ChatScreen(
     contact: Contact, fg: Color, muted: Color, panel: Color,
     messages: androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>,
     isPeerTyping: Boolean, onTyping: (Boolean) -> Unit,
-    onVoiceCall: (Boolean) -> Unit, onSendFile: (String, String, ByteArray) -> Unit,
+    onSendFile: (String, String, ByteArray) -> Unit,
     onSend: (String) -> Unit, onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1056,8 +896,6 @@ private fun ChatScreen(
                 Text(if (typingVisible) "typing…" else "Private chat · 12-hour auto-delete", color = if (typingVisible) Aqua else muted, fontSize = 10.sp)
             }
             IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) searchText = "" }) { Icon(Icons.Default.Search, null, tint = Aqua) }
-            IconButton(onClick = { onVoiceCall(false) }) { Icon(Icons.Default.Call, null, tint = Aqua) }
-            IconButton(onClick = { onVoiceCall(true) }) { Icon(Icons.Default.Videocam, null, tint = Aqua) }
         }
         if (searchExpanded) OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), placeholder = { Text("Search this conversation") }, leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { IconButton(onClick = { searchText = "" }) { Icon(Icons.Default.Close, null) } }, singleLine = true, shape = RoundedCornerShape(14.dp))
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(chatScroll).padding(horizontal = 12.dp, vertical = 12.dp)) {
@@ -1121,99 +959,6 @@ private fun ChatScreen(
             OutlinedTextField(value = draft, onValueChange = { draft = it; onTyping(it.isNotBlank()) }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
             IconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = ""; onTyping(false); emojiPanel = false } }) { Icon(Icons.Default.Send, null, tint = Aqua) }
         }
-    }
-}
-@Composable
-private fun CallScreen(
-    contact: Contact, incoming: Boolean, video: Boolean, status: String,
-    microphoneOn: Boolean, cameraOn: Boolean, speakerOn: Boolean, remoteTrack: org.webrtc.VideoTrack?,
-    onSpeaker: () -> Unit,
-    onAttachRemoteRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
-    onAttachLocalRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
-    onAccept: () -> Unit, onMute: () -> Unit, onCamera: () -> Unit, onFlipCamera: () -> Unit, onEnd: () -> Unit
-) {
-    val connected = status.equals("Connected", ignoreCase = true)
-    val waiting = status.contains("Connecting", true) || status.contains("Calling", true) || status.contains("Ringing", true)
-    val statusLabel = when {
-        connected -> "Connected"
-        status.contains("failed", true) -> "Connection failed"
-        status.contains("reconnect", true) -> "Reconnecting…"
-        incoming -> "Incoming call"
-        status.contains("Ringing", true) -> "Ringing…"
-        status.contains("Calling", true) -> "Calling…"
-        else -> "Connecting…"
-    }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101827), Color(0xFF080D17), Color(0xFF03060C))))) {
-        if (video && !incoming) {
-            AndroidView(factory = { ctx -> org.webrtc.SurfaceViewRenderer(ctx).also { renderer ->
-                renderer.setZOrderMediaOverlay(false); onAttachRemoteRenderer(renderer)
-            } }, modifier = Modifier.fillMaxSize(), update = { })
-            if (remoteTrack == null) {
-                Column(Modifier.align(Alignment.Center).padding(bottom = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(112.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF526B91), Color(0xFF263650)))), Alignment.Center) {
-                        Text(contact.name.take(1).uppercase(), color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(contact.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text(statusLabel, color = Color(0xFFD2D9E5), fontSize = 13.sp)
-                }
-            }
-            if (cameraOn) {
-                AndroidView(factory = { ctx -> org.webrtc.SurfaceViewRenderer(ctx).also { renderer ->
-                    renderer.setZOrderMediaOverlay(true); onAttachLocalRenderer(renderer)
-                } }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 54.dp, end = 18.dp).width(104.dp).height(150.dp).clip(RoundedCornerShape(18.dp)), update = { })
-            }
-        } else {
-            Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Box(Modifier.size(142.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF49658A), Color(0xFF24354E)))), Alignment.Center) {
-                    Text(contact.name.take(1).uppercase(), color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(24.dp))
-                Text(contact.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(statusLabel, color = Color(0xFFB9C6D8), fontSize = 14.sp)
-                if (waiting) { Spacer(Modifier.height(10.dp)); Text("Nexa Connect • Private call", color = Color(0xFF77869B), fontSize = 11.sp) }
-            }
-        }
-        if (video && !incoming) {
-            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 20.dp, top = 22.dp, end = 138.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column { Text(contact.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(statusLabel, color = Color(0xFFD1D8E3), fontSize = 12.sp) }
-            }
-        }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE9080D17), Color(0xFF080D17)))).padding(start = 22.dp, end = 22.dp, top = 42.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (incoming) {
-                Text("Incoming " + (if (video) "video " else "") + "call", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(22.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(onClick = onEnd, modifier = Modifier.size(64.dp).background(Color(0xFFE44755), CircleShape)) { Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(27.dp)) }
-                        Spacer(Modifier.height(7.dp)); Text("Decline", color = Color.White, fontSize = 12.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(onClick = onAccept, modifier = Modifier.size(64.dp).background(Color(0xFF16A765), CircleShape)) { Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(27.dp)) }
-                        Spacer(Modifier.height(7.dp)); Text("Accept", color = Color.White, fontSize = 12.sp)
-                    }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CallActionButton(if (microphoneOn) Icons.Default.Mic else Icons.Default.MicOff, if (microphoneOn) "Mute" else "Unmute", !microphoneOn, onClick = onMute)
-                    Spacer(Modifier.width(18.dp))
-                    CallActionButton(if (speakerOn) Icons.Default.VolumeUp else Icons.Default.VolumeDown, if (speakerOn) "Speaker" else "Earpiece", speakerOn, onClick = onSpeaker)
-                    if (video) { Spacer(Modifier.width(18.dp)); CallActionButton(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, if (cameraOn) "Camera on" else "Camera off", !cameraOn, onClick = onCamera); Spacer(Modifier.width(12.dp)); CallActionButton(Icons.Default.Cached, "Flip", false, onClick = onFlipCamera) }
-                    Spacer(Modifier.width(24.dp)); CallActionButton(Icons.Default.CallEnd, "End", true, danger = true, onClick = onEnd)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CallActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, danger: Boolean = false, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onClick, modifier = Modifier.size(58.dp).background(when { danger -> Color(0xFFE44755); active -> Color(0xFF52627A); else -> Color(0xFF263449) }, CircleShape)) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
-        }
-        Spacer(Modifier.height(7.dp)); Text(label, color = Color.White, fontSize = 11.sp)
     }
 }
 @Composable
