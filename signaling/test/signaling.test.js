@@ -48,6 +48,12 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     b.send(JSON.stringify({ type: "register", profile: { id: "peer-bravo-0002", name: "Bravo" } }));
     await Promise.all([registeredA, registeredB]);
     await delay(30);
+    // Request a fresh baseline list so the following assertion cannot
+    // accidentally wait for the initial registration broadcast.
+    const baselineList = waitFor(a, "presence-list");
+    a.send(JSON.stringify({ type: "list-users" }));
+    await baselineList;
+    await delay(30);
     const awayList = waitFor(a, "presence-list");
     b.send(JSON.stringify({ type: "app-state", status: "away" }));
     const listAfterAway = await awayList;
