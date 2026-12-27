@@ -99,6 +99,76 @@ test("two registered peers discover and connect without call signaling", async (
   }
 });
 
+test("production signaling authenticates Supabase sessions and rejects spoofed profile IDs", async () => {
+  const port = 21000 + Math.floor(Math.random() * 1000);
+  const authUserId = "123e4567-e89b-42d3-a456-426614174000";
+  const authServer = createServer((req, res) => {
+    if (req.url !== "/auth/v1/user" || req.headers.authorization !== "Bearer valid-test-token") {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Invalid token" }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: authUserId }));
+  });
+  authServer.listen(0, "127.0.0.1");
+  await once(authServer, "listening");
+  const authPort = authServer.address().port;
+  const child = spawn(process.execPath, ["src/server.js"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, NODE_ENV: "production", PORT: String(port),
+      SUPABASE_URL: "http://127.0.0.1:" + authPort, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
+    stdio: "ignore"
+  });
+  const sockets = [];
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const waitFor = (ws, type) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for " + type)), 4000);
+    const handler = raw => {
+      const event = JSON.parse(raw.toString());
+      if (event.type !== type) return;
+      clearTimeout(timer);
+      ws.off("message", handler);
+      resolve(event);
+    };
+    ws.on("message", handler);
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 40 && !ready; i++) {
+      try { ready = (await fetch("http://127.0.0.1:" + port + "/health")).ok; }
+      catch { await delay(100); }
+    }
+    assert.equal(ready, true);
+    const rejected = new WebSocket("ws://127.0.0.1:" + port + "/signal", {
+      headers: { Authorization: "Bearer invalid-test-token" }
+    });
+    sockets.push(rejected);
+    const [request, response] = await once(rejected, "unexpected-response");
+    assert.equal(response.statusCode, 401);
+    response.resume();
+
+    const socket = new WebSocket("ws://127.0.0.1:" + port + "/signal", {
+      headers: { Authorization: "Bearer valid-test-token" }
+    });
+    sockets.push(socket);
+    await once(socket, "open");
+    const spoofRejected = waitFor(socket, "error");
+    socket.send(JSON.stringify({ type: "register", profile: {
+      id: "123e4567-e89b-42d3-a456-426614174001", name: "Spoofed"
+    }}));
+    assert.equal((await spoofRejected).code, "IDENTITY_MISMATCH");
+
+    const registered = waitFor(socket, "registered");
+    socket.send(JSON.stringify({ type: "register", profile: { id: authUserId, name: "Verified" } }));
+    assert.equal((await registered).profile.id, authUserId);
+  } finally {
+    sockets.forEach(ws => ws.terminate());
+    child.kill("SIGTERM");
+    authServer.close();
+  }
+});
+
 test("connected peers persist chat for 12 hours and can retrieve history", async () => {
   const port = 20000 + Math.floor(Math.random() * 1000);
   const stored = [];
