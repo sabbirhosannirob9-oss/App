@@ -655,7 +655,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 }
                             }.start()
                         },
-                        onGenderVerification = { genderEvidencePicker.launch("image/*") },
+                        onGenderVerification = { genderEvidencePicker.launch(null) },
                         onLocationVerification = {
                             val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
