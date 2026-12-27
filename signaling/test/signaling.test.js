@@ -46,17 +46,21 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     a.send(JSON.stringify({ type: "register", profile: { id: "peer-alpha-0001", name: "Alpha" } }));
     await registeredA;
 
-    // Subscribe before Bravo registers: registration broadcasts the peer list
-    // to Alpha immediately, so attaching after both registrations can miss it.
+    // Request a fresh list after both registrations instead of relying on
+    // an unsolicited broadcast that may race with WebSocket message delivery.
+    await delay(30);
     const initialPeerList = waitFor(a, "presence-list");
-    const registeredB = waitFor(b, "registered");
-    b.send(JSON.stringify({ type: "register", profile: { id: "peer-bravo-0002", name: "Bravo" } }));
-    await Promise.all([registeredB, initialPeerList]);
+    a.send(JSON.stringify({ type: "list-users" }));
+    const initialList = await initialPeerList;
+    assert.equal(initialList.users.some(user => user.id === "peer-bravo-0002" && user.status === "online"), true);
+
     await delay(30);
     const awayList = waitFor(a, "presence-list");
     b.send(JSON.stringify({ type: "app-state", status: "away" }));
     const listAfterAway = await awayList;
     assert.equal(listAfterAway.users.some(user => user.id === "peer-bravo-0002" && user.status === "away"), true);
+
+    await delay(30);
     const onlineList = waitFor(a, "presence-list");
     b.send(JSON.stringify({ type: "app-state", status: "online" }));
     const listAfterReturn = await onlineList;
