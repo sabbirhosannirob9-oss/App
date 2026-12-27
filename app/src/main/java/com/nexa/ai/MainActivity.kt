@@ -662,6 +662,7 @@ private fun CountryFlag(countryCode: String, size: Dp = 22.dp) {
 }
 @Composable
 private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = null, gender: String = "") {
+    val context = LocalContext.current
     val female = gender.equals("Woman", true)
     val male = gender.equals("Man", true)
     val base = if (female) Color(0xFFB52B91) else if (male) Color(0xFF2379C9) else Violet
@@ -670,7 +671,7 @@ private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = nul
         contentAlignment = Alignment.Center) {
         if (localUri != null) {
             var localBitmap by remember(localUri) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(localUri) { localBitmap = withContext(Dispatchers.IO) { runCatching { localUri.let { uri -> android.graphics.BitmapFactory.decodeStream(androidx.compose.ui.platform.LocalContext.current.contentResolver.openInputStream(uri)) } }.getOrNull() } }
+            LaunchedEffect(localUri) { localBitmap = withContext(Dispatchers.IO) { runCatching { localUri.let { uri -> android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(uri)) } }.getOrNull() } }
             if (localBitmap != null) Image(localBitmap!!.asImageBitmap(), "Selected avatar", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
         } else if (url.isNotBlank()) {
