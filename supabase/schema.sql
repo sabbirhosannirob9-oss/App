@@ -113,3 +113,53 @@ select cron.schedule(
   '* * * * *',
   'delete from public.chat_messages where expires_at <= now()'
 );
+
+-- Private verification requests. A verified badge is granted only after a moderator
+-- changes status to 'approved' using a trusted admin/service-role session.
+create table if not exists public.profile_verification_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  verification_type text not null check (verification_type in ('gender','location')),
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  evidence_path text not null default '',
+  evidence jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  reviewed_at timestamptz,
+  reviewer_note text
+);
+create index if not exists profile_verification_user_created_idx
+  on public.profile_verification_requests(user_id, created_at desc);
+create unique index if not exists profile_verification_one_pending_idx
+  on public.profile_verification_requests(user_id, verification_type)
+  where status = 'pending';
+alter table public.profile_verification_requests enable row level security;
+drop policy if exists "Users read own verification requests" on public.profile_verification_requests;
+drop policy if exists "Users submit own verification requests" on public.profile_verification_requests;
+create policy "Users read own verification requests"
+  on public.profile_verification_requests for select to authenticated
+  using (auth.uid() = user_id);
+create policy "Users submit own verification requests"
+  on public.profile_verification_requests for insert to authenticated
+  with check (auth.uid() = user_id and status = 'pending' and reviewed_at is null and reviewer_note is null);
+revoke all on public.profile_verification_requests from anon;
+revoke update, delete on public.profile_verification_requests from authenticated;
+grant select, insert on public.profile_verification_requests to authenticated;
+grant all on public.profile_verification_requests to service_role;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('nexa-verification', 'nexa-verification', false, 5242880,
+  array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set public = false, file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg','image/png','image/webp'];
+drop policy if exists "Users upload own Nexa verification evidence" on storage.objects;
+drop policy if exists "Users read own Nexa verification evidence" on storage.objects;
+drop policy if exists "Users delete own Nexa verification evidence" on storage.objects;
+create policy "Users upload own Nexa verification evidence"
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'nexa-verification' and name like auth.uid()::text || '/%');
+create policy "Users read own Nexa verification evidence"
+  on storage.objects for select to authenticated
+  using (bucket_id = 'nexa-verification' and name like auth.uid()::text || '/%');
+create policy "Users delete own Nexa verification evidence"
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'nexa-verification' and name like auth.uid()::text || '/%');
