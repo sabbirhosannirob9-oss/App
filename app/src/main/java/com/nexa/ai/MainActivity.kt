@@ -1415,7 +1415,7 @@ private fun ProfileScreen(
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            AvatarView("", name, 58.dp, gender = gender)
+            AvatarView(avatarUrl, name, 58.dp, gender = gender)
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
                 Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(if (online) "Visible as active" else "Hidden from Discover", color = if (online) Aqua else muted, fontSize = 10.sp)
