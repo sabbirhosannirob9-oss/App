@@ -590,8 +590,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
 
 private fun compressAvatar(context: Context, uri: Uri): ByteArray {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val boundsStream = context.contentResolver.openInputStream(uri)
         ?: throw IllegalArgumentException("Could not read selected avatar")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Invalid image")
     var sample = 1
     while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
