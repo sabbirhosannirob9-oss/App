@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -930,7 +931,7 @@ private fun ProfileScreen(
     val context = LocalContext.current
     var editName by remember(name) { mutableStateOf(name) }
     var editAbout by remember(about) { mutableStateOf(about) }
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("Your profile is stored on this device", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
