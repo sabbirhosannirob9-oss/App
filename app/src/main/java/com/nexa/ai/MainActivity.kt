@@ -604,23 +604,22 @@ private fun compressVerificationEvidence(context: Context, uri: Uri): ByteArray 
 }
 
 @Composable
-private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = null) {
-    val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(null, url, localUri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = if (localUri != null) {
-                    context.contentResolver.openInputStream(localUri)?.use { it.readBytes() } ?: byteArrayOf()
-                } else if (url.isNotBlank()) URL(url).openStream().use { it.readBytes() } else byteArrayOf()
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            }.getOrNull()
+private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = null, gender: String = "") {
+    val female = gender.equals("Woman", true)
+    val male = gender.equals("Man", true)
+    val base = if (female) Color(0xFFB52B91) else if (male) Color(0xFF2379C9) else Violet
+    val accent = if (female) Color(0xFFFF91C8) else if (male) Color(0xFF70D8FF) else Aqua
+    Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(base, accent))),
+        contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Person, contentDescription = if (female) "Female avatar" else if (male) "Male avatar" else "Profile avatar",
+            tint = Color.White, modifier = Modifier.size(size * 0.62f))
+        if (female || male) {
+            Box(Modifier.align(Alignment.BottomEnd).size(size * 0.38f).clip(CircleShape)
+                .background(Color(0xFF080D17)).padding(1.dp), contentAlignment = Alignment.Center) {
+                Text(if (female) "♀" else "♂", color = accent, fontSize = (size.value * 0.23f).sp,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            }
         }
-    }
-    Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
-        if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "$name avatar",
-            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(name.take(1).uppercase().ifBlank { "N" }, color = Color.White,
-            fontSize = (size.value * 0.38f).sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -688,7 +687,6 @@ private fun ProfileSetupScreen(
     var ageText by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     val genderOptions = listOf("Woman", "Man", "Non-binary", "Prefer not to say")
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(24.dp)) {
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
@@ -697,12 +695,11 @@ private fun ProfileSetupScreen(
         Text("Choose how people see you in Discover.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarView("", name.ifBlank { "Nexa" }, 76.dp, avatarUri)
+            AvatarView("", name.ifBlank { "Nexa" }, 76.dp, gender = gender)
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("Your avatar", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("A real photo or an image you choose.", color = Muted, fontSize = 11.sp)
-                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Choose photo" else "Change photo") }
+                Text("Your avatar is generated automatically from your selected gender.", color = Muted, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -731,7 +728,7 @@ private fun ProfileSetupScreen(
         Spacer(Modifier.height(24.dp))
         Button(onClick = {
             val age = ageText.toIntOrNull()
-            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
+            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, null)
         }, enabled = name.isNotBlank() && ageText.toIntOrNull()?.let { it in 18..99 } == true && !saving,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
@@ -830,7 +827,7 @@ private fun ActiveScreen(
         items(filteredUsers, key = { it.id }) { user ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(13.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                AvatarView(user.avatarUrl, user.name, 54.dp)
+                AvatarView("", user.name, 54.dp, gender = user.gender)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(user.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
@@ -925,7 +922,7 @@ private fun InboxScreen(
                 val unreadCount = conversation.count { !it.mine && it.status != "read" }
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel)
                     .clickable { onOpen(contact) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AvatarView(contact.avatarUrl, contact.name, 46.dp)
+                    AvatarView("", contact.name, 46.dp, gender = contact.gender)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Text(lastMessage?.body?.ifBlank { "Attachment" } ?: contact.about.ifBlank { "Open temporary chat" },
@@ -1095,7 +1092,6 @@ private fun ProfileScreen(
     var editAge by remember(age) { mutableStateOf(age.toString()) }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
@@ -1130,11 +1126,11 @@ private fun ProfileScreen(
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            AvatarView(avatarUrl, name, 58.dp, avatarUri)
+            AvatarView("", name, 58.dp, gender = gender)
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
                 Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(if (online) "Visible as active" else "Hidden from Discover", color = if (online) Aqua else muted, fontSize = 10.sp)
-                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Change avatar" else "Photo selected") }
+                Text("Gender-based avatar", color = muted, fontSize = 10.sp)
             }
             Switch(checked = online, onCheckedChange = onOnlineChange)
         }
@@ -1162,7 +1158,7 @@ private fun ProfileScreen(
         Button(onClick = {
             val parsedAge = editAge.toIntOrNull()
             if (editName.isNotBlank() && parsedAge != null && parsedAge in 18..99)
-                onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, avatarUri)
+                onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, null)
         }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 18..99 } == true,
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
         Spacer(Modifier.height(12.dp))
