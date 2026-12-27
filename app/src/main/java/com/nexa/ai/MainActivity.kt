@@ -494,7 +494,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     )
                 } else when (tab) {
                      "Chats" -> InboxScreen(
-                        contacts = contacts, fg = fg, muted = secondary, panel = panel,
+                        contacts = contacts, messages = liveMessages.mapValues { it.value.toList() }, fg = fg, muted = secondary,
                         onOpen = { selectedContact = it }, padding = padding
                     )
                     "Connections" -> ConnectionsScreen(
@@ -909,7 +909,7 @@ private fun InboxScreen(
     val filteredContacts = contacts.filter { it.name.contains(query, true) || it.about.contains(query, true) ||
         messages[it.id]?.lastOrNull()?.body?.contains(query, true) == true }
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-        Text("Inbox", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Chats", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("Temporary conversations · messages expire after 12 hours", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
