@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: nexa-connect-signaling
+    runtime: docker
+    plan: free
+    rootDir: signaling
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
