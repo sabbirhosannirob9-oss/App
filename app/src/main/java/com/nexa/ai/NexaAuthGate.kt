@@ -1,5 +1,6 @@
 package com.nexa.ai
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -57,7 +58,14 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
         }
     }
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
-    if (signedIn) { content { NexaAuth.signOut(context); signedIn = false }; return }
+    if (signedIn) {
+        content {
+            NexaAuth.signOut(context)
+            context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit().clear().apply()
+            signedIn = false
+        }
+        return
+    }
 
     val bg = Color(0xFF080D17)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17243A), bg, Color(0xFF060910))))) {
