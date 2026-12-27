@@ -5,19 +5,16 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 
 const PORT = Number(process.env.PORT || 8787);
-const MAX_ROOM_SIZE = 2;
 const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const AWAY_DISCOVER_GRACE_MS = 2 * 60 * 1000;
-const ROOM_RE = /^[A-Z0-9]{6,10}$/;
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
   "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing"
 ]);
 
-const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
 const onlineUsers = new Map(); // userId -> { ws, profile, status, awaySince }
 const requests = new Map();    // requestId -> { from, to, createdAt }
 const connections = new Map(); // userId -> Set(peerId); RAM only.
@@ -140,15 +137,6 @@ function removePeer(ws) {
     ws.userId = undefined;
   }
 
-  const roomId = ws.roomId;
-  if (!roomId) return;
-  const room = rooms.get(roomId);
-  if (room) {
-    room.delete(ws);
-    for (const peer of room) send(peer, { type: "peer-left" });
-    if (room.size === 0) rooms.delete(roomId);
-  }
-  ws.roomId = undefined;
 }
 
 async function handlePeerMessage(ws, data) {
@@ -330,7 +318,6 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({
       ok: true, service: "ephemeral-signaling",
       online: [...onlineUsers.values()].filter(user => user.status === "online").length,
-      rooms: rooms.size,
       pushConfigured: Boolean(firebaseMessaging),
       chatStorageConfigured: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
       chatRetentionHours: 12,
@@ -378,30 +365,7 @@ wss.on("connection", ws => {
 
     if (ALLOWED_PEER_TYPES.has(data.type)) { void handlePeerMessage(ws, data).catch(error => { console.error("Peer message failed:", error.message); send(ws, { type: "error", code: "SERVER_ERROR" }); }); return; }
 
-    if (data.type === "join") {
-      if (ws.roomId) return send(ws, { type: "error", code: "ALREADY_JOINED" });
-      const roomId = String(data.room || "").toUpperCase();
-      if (!ROOM_RE.test(roomId)) return send(ws, { type: "error", code: "BAD_ROOM" });
-      let room = rooms.get(roomId);
-      if (!room) { room = new Set(); rooms.set(roomId, room); }
-      if (room.size >= MAX_ROOM_SIZE) return send(ws, { type: "error", code: "ROOM_FULL" });
-      ws.roomId = roomId;
-      room.add(ws);
-      send(ws, { type: "joined", peers: room.size - 1 });
-      if (room.size === 2) {
-        for (const peer of room) if (peer !== ws) send(peer, { type: "peer-joined" });
-      }
-      return;
-    }
-
-    if (!ws.roomId) return send(ws, { type: "error", code: "UNSUPPORTED_TYPE" });
-    if (!ALLOWED_ROOM_TYPES.has(data.type)) return send(ws, { type: "error", code: "UNSUPPORTED_TYPE" });
-    const room = rooms.get(ws.roomId);
-    if (!room) return removePeer(ws);
-    for (const peer of room) {
-      if (peer !== ws) send(peer, { type: data.type, payload: data.payload ?? null });
-    }
-    if (data.type === "bye") removePeer(ws);
+    send(ws, { type: "error", code: "UNSUPPORTED_TYPE" });
   });
 
   ws.on("close", () => removePeer(ws));
