@@ -616,7 +616,7 @@ private fun compressAvatar(context: Context, uri: Uri): ByteArray {
 @Composable
 private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = null) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(initialValue = null, url, localUri) {
+    val bitmap by produceState<Bitmap?>(null, url, localUri) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = if (localUri != null) {
