@@ -169,6 +169,31 @@ test("production signaling authenticates Supabase sessions and rejects spoofed p
   }
 });
 
+test("translation endpoint fails closed when provider credentials are absent", async () => {
+  const port = 22000 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ["src/server.js"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, NODE_ENV: "test", PORT: String(port), GOOGLE_TRANSLATE_API_KEY: "" },
+    stdio: "ignore"
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 40 && !ready; i++) {
+      try { ready = (await fetch("http://127.0.0.1:" + port + "/health")).ok; }
+      catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+    }
+    assert.equal(ready, true);
+    const response = await fetch("http://127.0.0.1:" + port + "/translate", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "Hello", target: "bn" })
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "TRANSLATION_NOT_CONFIGURED");
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
 test("connected peers persist chat for 12 hours and can retrieve history", async () => {
   const port = 20000 + Math.floor(Math.random() * 1000);
   const stored = [];
