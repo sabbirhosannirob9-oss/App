@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -217,7 +219,10 @@ internal fun NexaFaceVerificationDialog(
                                                 cameraExecutor,
                                                 object : ImageCapture.OnImageSavedCallback {
                                                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                                        val live = BitmapFactory.decodeFile(photoFile.absolutePath)
+                                                        val live = BitmapFactory.decodeFile(photoFile.absolutePath)?.let { decoded ->
+                                                            val rotation = runCatching { ExifInterface(photoFile.absolutePath).rotationDegrees }.getOrDefault(0)
+                                                            if (rotation == 0) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(rotation.toFloat()) }, true).also { if (it !== decoded) decoded.recycle() }
+                                                        }
                                                         photoFile.delete()
                                                         if (live == null) {
                                                             Handler(Looper.getMainLooper()).post {
