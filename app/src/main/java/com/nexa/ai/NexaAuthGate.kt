@@ -31,6 +31,7 @@ import java.util.concurrent.Executors
 fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
     val context = LocalContext.current
     var signedIn by remember { mutableStateOf(NexaAuth.isSignedIn(context)) }
+    var welcome by remember { mutableStateOf(!NexaAuth.isSignedIn(context)) }
     var email by remember { mutableStateOf(NexaAuth.email(context)) }
     var password by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
@@ -68,7 +69,23 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
     }
 
     val bg = Color(0xFF080D17)
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17243A), bg, Color(0xFF060910))))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF09051B), Color(0xFF10052A), Color(0xFF050713))))) {
+        if (welcome) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Box(Modifier.size(142.dp).background(Brush.linearGradient(listOf(Color(0xFFB000FF), Color(0xFF4B16FF), Color(0xFF172DFF))), RoundedCornerShape(42.dp)), Alignment.Center) {
+                    Text("N", color = Color.White, fontSize = 92.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.height(34.dp))
+                Text("Nexa Connect", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("Meet - Chat - Connect", color = Color(0xFFD7C7FF), fontSize = 15.sp)
+                Spacer(Modifier.height(52.dp))
+                Button(onClick = { creating = true; welcome = false; message = "" }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7515F5))) { Text("Get Started", color = Color.White, fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { creating = false; welcome = false; message = "" }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)) { Text("Login", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.height(38.dp))
+                Text("New People. New Stories.", color = Color(0xFFB9A9D8), fontSize = 12.sp)
+            }
+        } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 25.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 25.dp, vertical = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFFB45CFF), Color(0xFF742BFF))), RoundedCornerShape(15.dp)), Alignment.Center) {
@@ -137,7 +154,8 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("Your chats and calls are not stored on Nexa servers.", color = Color(0xFF718198), fontSize = 11.sp)
+            Text("Private chats - Voice messages - Auto-delete after 12 hours", color = Color(0xFF718198), fontSize = 11.sp)
+            TextButton(onClick = { welcome = true; forgot = false; creating = false; message = "" }) { Text("Back to welcome screen", color = Color(0xFFB9A9D8)) }
         }
     }
 }
