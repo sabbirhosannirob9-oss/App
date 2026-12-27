@@ -1,7 +1,6 @@
 package com.nexa.ai
 
 import android.content.Context
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -72,8 +71,8 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17243A), bg, Color(0xFF060910))))) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 25.dp, vertical = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(76.dp).background(Brush.linearGradient(listOf(Color(0xFFB45CFF), Color(0xFF742BFF))), RoundedCornerShape(24.dp)), Alignment.Center) {
-                Text("N", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black)
+            Box(Modifier.size(48.dp).background(Brush.linearGradient(listOf(Color(0xFFB45CFF), Color(0xFF742BFF))), RoundedCornerShape(15.dp)), Alignment.Center) {
+                Text("N", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
             }
             Spacer(Modifier.height(22.dp))
             Text("Nexa Connect", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
