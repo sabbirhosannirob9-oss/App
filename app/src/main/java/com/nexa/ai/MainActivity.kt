@@ -1081,25 +1081,6 @@ private fun ProfileScreen(
             TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
         }
         if (verificationMessage.isNotBlank()) Text(verificationMessage, color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
-        Text("Verification center", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Spacer(Modifier.height(9.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Shield, null, tint = Aqua)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("Gender", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text("Self-declared · Not independently verified", color = muted, fontSize = 10.sp)
-            }
-            Text("Pending", color = muted, fontSize = 10.sp)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.LocationOn, null, tint = Aqua)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("Location", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text("Location verification is not enabled yet", color = muted, fontSize = 10.sp)
-            }
-            Text("Pending", color = muted, fontSize = 10.sp)
-        }
         Text("Your chosen profile details appear in Discover.", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
@@ -1137,7 +1118,7 @@ private fun ProfileScreen(
             val parsedAge = editAge.toIntOrNull()
             if (editName.isNotBlank() && parsedAge != null && parsedAge in 18..99)
                 onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, avatarUri)
-        }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 13..99 } == true,
+        }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 18..99 } == true,
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
