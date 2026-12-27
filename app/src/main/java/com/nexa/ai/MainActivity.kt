@@ -750,6 +750,16 @@ private fun ActiveScreen(
     onConnect: (Contact) -> Unit, onOnlineChange: (Boolean) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var verifiedOnly by remember { mutableStateOf(false) }
+    val filteredUsers = users.filter { user ->
+        user.name.contains(query, ignoreCase = true) &&
+            when (genderFilter) {
+                "Women" -> user.gender.equals("Woman", true)
+                "Men" -> user.gender.equals("Man", true)
+                "Non-binary" -> user.gender.equals("Non-binary", true)
+                else -> true
+            } && (!verifiedOnly || (user.genderVerified && user.locationVerified))
+    }
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
@@ -777,10 +787,29 @@ private fun ActiveScreen(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Everyone", "Women", "Men").forEach { option ->
+                listOf("Everyone", "Women", "Men", "Non-binary").forEach { option ->
                     FilterChip(selected = genderFilter == option, onClick = { onGenderFilterChange(option) },
                         label = { Text(option, fontSize = 11.sp) }, leadingIcon = if (genderFilter == option) ({ Icon(Icons.Default.Check, null, modifier = Modifier.size(15.dp)) }) else null)
                 }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Verified profiles only", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Both gender and location approved", color = muted, fontSize = 10.sp)
+                }
+                Switch(checked = verifiedOnly, onCheckedChange = { verifiedOnly = it })
+            }
+        }
+        item {
+            Button(onClick = { filteredUsers.randomOrNull()?.let(onConnect) },
+                enabled = filteredUsers.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(15.dp)) {
+                Icon(Icons.Default.Shuffle, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Find a random stranger")
             }
         }
         item {
@@ -794,13 +823,11 @@ private fun ActiveScreen(
                 "People who are online will appear here. Invite someone to Nexa Connect to get started.",
                 Icons.Default.Explore, fg, muted)
         }
-        items(users.filter { user ->
-            user.name.contains(query, ignoreCase = true) && when (genderFilter) {
-                "Women" -> user.gender.equals("Woman", true)
-                "Men" -> user.gender.equals("Man", true)
-                else -> true
-            }
-        }, key = { it.id }) { user ->
+        if (users.isNotEmpty() && filteredUsers.isEmpty()) item {
+            EmptyState("No matching people", "Try another gender filter or turn off verified-only filtering.",
+                Icons.Default.FilterAltOff, fg, muted)
+        }
+        items(filteredUsers, key = { it.id }) { user ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(13.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 AvatarView(user.avatarUrl, user.name, 54.dp)
