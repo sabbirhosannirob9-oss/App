@@ -58,6 +58,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1025,7 +1026,7 @@ private fun ActiveScreen(
     val scrollOffset = remember { derivedStateOf { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 220 } }
     LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
+        stickyHeader {
             CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, scrollOffset.value)
         }
         item {
@@ -1634,7 +1635,14 @@ private fun CollapsingPageHeader(
 ) {
     val progress = (scrollOffset / 150f).coerceIn(0f, 1f)
     val headerHeight = 76.dp - (progress * 28f).dp
-    Column(Modifier.fillMaxWidth().height(headerHeight), verticalArrangement = Arrangement.Center) {
+    Column(
+        Modifier.fillMaxWidth()
+            .offset { androidx.compose.ui.unit.IntOffset(0, scrollOffset.coerceAtLeast(0)) }
+            .zIndex(2f)
+            .background(Color(0xFF080D18))
+            .height(headerHeight),
+        verticalArrangement = Arrangement.Center
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, color = fg, fontSize = (25f - progress * 5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
