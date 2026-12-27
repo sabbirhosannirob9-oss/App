@@ -16,6 +16,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import android.media.MediaRecorder
 import android.location.LocationManager
+import android.location.Geocoder
+import java.util.Locale
 import android.location.Location
 import android.location.LocationListener
 import android.media.MediaPlayer
@@ -67,7 +69,7 @@ private val Aqua = Color(0xFFB45CFF)
 private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
-private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0, val genderVerified: Boolean = false, val locationVerified: Boolean = false)
+private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0, val genderVerified: Boolean = false, val locationVerified: Boolean = false, val countryCode: String = "", val countryName: String = "")
 private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "", val status: String = "sent")
 
 private object LocalProfile {
@@ -80,6 +82,11 @@ private object LocalProfile {
     fun gender(context: Context) = prefs(context).getString("gender", "Prefer not to say") ?: "Prefer not to say"
     fun age(context: Context) = prefs(context).getInt("age", 18)
     fun avatar(context: Context) = prefs(context).getString("avatar_url", "") ?: ""
+    fun countryCode(context: Context) = prefs(context).getString("country_code", "") ?: ""
+    fun countryName(context: Context) = prefs(context).getString("country_name", "") ?: ""
+    fun translationLanguage(context: Context) = prefs(context).getString("translation_language", "") ?: ""
+    fun saveTranslationLanguage(context: Context, code: String) { prefs(context).edit().putString("translation_language", code).apply() }
+    fun saveCountry(context: Context, code: String, country: String) { prefs(context).edit().putString("country_code", code.uppercase(Locale.ROOT)).putString("country_name", country).apply() }
     fun isDiscoverable(context: Context) = prefs(context).getBoolean("discoverable", true)
     fun saveDiscoverable(context: Context, visible: Boolean) { prefs(context).edit().putBoolean("discoverable", visible).apply() }
     private const val DEFAULT_SERVER_URL = "wss://nexa-connect-signaling.onrender.com/signal"
@@ -203,7 +210,16 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         verificationMessage = "Location is too inaccurate or outdated. Try again outdoors."
                         return
                     }
+                    val country = runCatching {
+                        @Suppress("DEPRECATION")
+                        Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()
+                    }.getOrNull()
+                    val countryCode = country?.countryCode?.uppercase(Locale.ROOT).orEmpty().takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty()
+                    val countryName = country?.countryName.orEmpty()
+                    if (countryCode.isNotBlank()) LocalProfile.saveCountry(context, countryCode, countryName)
                     val evidence = JSONObject()
+                        .put("country_code", countryCode)
+                        .put("country_name", countryName)
                         .put("latitude_approx", kotlin.math.round(location.latitude * 100.0) / 100.0)
                         .put("longitude_approx", kotlin.math.round(location.longitude * 100.0) / 100.0)
                         .put("accuracy_meters", location.accuracy.toInt())
@@ -212,6 +228,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     Thread {
                         val result = runCatching {
                             NexaAuth.submitVerificationRequest(context, "location", "", evidence)
+                            NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge, profileAvatar, online, countryCode, countryName)
                             NexaAuth.verificationStatuses(context)
                         }
                         mainHandler.post {
@@ -386,7 +403,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             val presenceById = activeUsers.associateBy { it.id }
             val enriched = profiles.map { profile ->
                 val presence = presenceById[profile.id]?.presence ?: "offline"
-                Contact(profile.id, profile.name, profile.about, presence, profile.avatarUrl, profile.gender, profile.age, profile.genderVerified, profile.locationVerified)
+                Contact(profile.id, profile.name, profile.about, presence, profile.avatarUrl, profile.gender, profile.age, profile.genderVerified, profile.locationVerified, profile.countryCode, profile.countryName)
             }
             activeUsers.clear()
             activeUsers.addAll(enriched)
@@ -539,7 +556,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             online = visible
                             LocalProfile.saveDiscoverable(context, visible)
                             Thread {
-                                runCatching { NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge, profileAvatar, visible) }
+                                runCatching { NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge, profileAvatar, visible, LocalProfile.countryCode(context), LocalProfile.countryName(context)) }
                             }.start()
                         },
                         onDarkChange = { dark = it },
@@ -550,7 +567,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             Thread {
                                 val result = runCatching {
                                     val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
-                                    NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl, online)
+                                    NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl, online, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                                     LocalProfile.save(context, name, about, gender, age, avatarUrl)
                                     avatarUrl
                                 }
