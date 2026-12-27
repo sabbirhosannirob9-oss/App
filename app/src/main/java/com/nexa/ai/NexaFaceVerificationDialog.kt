@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import java.util.concurrent.Executors
 import android.os.Handler
 import android.os.Looper
@@ -78,11 +81,34 @@ internal fun NexaFaceVerificationDialog(
         if (bitmap == null) {
             resultMessage = "Could not read that image. Choose another photo."
         } else {
-            referenceBitmap = bitmap
-            stage = "camera"
-            savedVerificationStatus = "pending_live_check"
-            context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit().putString("face_verification_status", savedVerificationStatus).putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
-            resultMessage = "Reference photo selected. Complete the live camera challenge."
+            resultMessage = "Checking the reference photo…"
+            val options = FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .build()
+            val validator = FaceDetection.getClient(options)
+            validator.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { faces ->
+                    validator.close()
+                    if (faces.size != 1) {
+                        bitmap.recycle()
+                        resultMessage = if (faces.isEmpty()) "No face found in that photo. Choose a clear front-facing photo."
+                        else "More than one face found. Choose a photo with only you."
+                    } else {
+                        referenceBitmap = bitmap
+                        stage = "camera"
+                        savedVerificationStatus = "pending_live_check"
+                        context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
+                            .putString("face_verification_status", savedVerificationStatus)
+                            .putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
+                        resultMessage = "One face detected in the reference photo. Complete the live camera challenge."
+                    }
+                }
+                .addOnFailureListener {
+                    validator.close()
+                    bitmap.recycle()
+                    resultMessage = "Could not verify the reference photo. Please choose another."
+                }
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -216,7 +242,7 @@ internal fun NexaFaceVerificationDialog(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Default.NoPhotography, null, tint = FaceViolet, modifier = Modifier.size(30.dp))
                                 Text("Camera permission needed", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Button(onClick = { cameraRequested = true; permissionLauncher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
+                                Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
                             }
                         }
                     }
