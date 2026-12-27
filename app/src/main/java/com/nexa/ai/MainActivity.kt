@@ -102,6 +102,7 @@ private fun NexaConnectApp() {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
                 when (event.optString("type")) {
+                    "registered" -> signaling.syncConnections(contacts.map { it.id })
                     "presence-list" -> {
                         activeUsers.clear()
                         val users = event.optJSONArray("users") ?: JSONArray()
