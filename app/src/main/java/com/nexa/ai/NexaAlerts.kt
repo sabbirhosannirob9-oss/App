@@ -79,7 +79,7 @@ object NexaAlerts {
 
     private fun channelId(context: Context, kind: String): String {
         val uri = uriFor(context, kind)
-        return "nexa_${kind}_${uri.toString().hashCode()}_${vibrate(context)}_v2"
+        return "nexa_${kind}_${uri.toString().hashCode()}_${vibrate(context)}_v3"
     }
 
     fun ensureChannels(context: Context) {
@@ -101,7 +101,7 @@ object NexaAlerts {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Nexa Connect $kind alerts"
-                setSound(uriFor(context, kind), attrs)
+                setSound(if (isCall) null else uriFor(context, kind), attrs)
                 enableVibration(vibrate(context))
             }
             manager.createNotificationChannel(channel)
