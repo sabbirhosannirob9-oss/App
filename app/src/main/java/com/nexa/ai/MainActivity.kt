@@ -626,7 +626,7 @@ private fun ActiveScreen(
         }
         if (users.isEmpty()) item {
             EmptyState(if (online) "No one online yet" else "You are offline",
-                "Set the signaling server URL in Profile settings. People who are online will appear here.",
+                "People who are online will appear here. Invite someone to Nexa Connect to get started.",
                 Icons.Default.Explore, fg, muted)
         }
         items(users.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) { user ->
