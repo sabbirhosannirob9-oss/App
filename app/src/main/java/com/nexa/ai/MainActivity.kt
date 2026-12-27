@@ -4,7 +4,11 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -99,6 +104,36 @@ private fun NexaConnectApp() {
     val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
+    val callManagerRef = remember { arrayOfNulls<WebRtcCallManager>(1) }
+    var activeCall by remember { mutableStateOf<Contact?>(null) }
+    var incomingOffer by remember { mutableStateOf<Pair<Contact, JSONObject>?>(null) }
+    var callStatus by remember { mutableStateOf("Calling…") }
+    var callVideo by remember { mutableStateOf(false) }
+    var microphoneOn by remember { mutableStateOf(true) }
+    var cameraOn by remember { mutableStateOf(true) }
+    var remoteVideoTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
+    var queuedCall by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val request = queuedCall
+        queuedCall = null
+        if (request != null && grants[Manifest.permission.RECORD_AUDIO] == true &&
+            (!request.second || grants[Manifest.permission.CAMERA] == true)) {
+            val peer = request.first
+            callVideo = request.second
+            activeCall = peer
+            val manager = WebRtcCallManager(context, peer.id, request.second,
+                sendSignal = { type, to, payload -> signalingRef[0]?.sendSignal(type, to, payload) },
+                onState = { state -> mainHandler.post { callStatus = state } },
+                onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } }
+            )
+            callManagerRef[0] = manager
+            manager.createOffer()
+        } else {
+            callStatus = if (request?.second == true) "Microphone and camera permission required" else "Microphone permission required"
+        }
+    }
     val signaling = remember {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
@@ -125,6 +160,22 @@ private fun NexaConnectApp() {
                         }
                         incomingRequests.removeAll { it.second.id == contact.id }
                     }
+                    "offer" -> {
+                        val from = event.optString("from")
+                        val peer = contacts.firstOrNull { it.id == from } ?: Contact(from, "Connected person")
+                        incomingOffer = peer to (event.optJSONObject("payload") ?: JSONObject())
+                        callStatus = "Incoming call"
+                    }
+                    "answer" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) }
+                    "ice" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.addRemoteIce(it) }
+                    "bye" -> {
+                        callManagerRef[0]?.close()
+                        callManagerRef[0] = null
+                        activeCall = null
+                        incomingOffer = null
+                        remoteVideoTrack = null
+                        callStatus = "Call ended"
+                    }
                     "chat" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: return@post
@@ -143,7 +194,7 @@ private fun NexaConnectApp() {
     }
     var onboardingStep by remember { mutableStateOf(0) }
 
-    DisposableEffect(signaling) { onDispose { signaling.close() } }
+    DisposableEffect(signaling) { onDispose { signaling.close(); callManagerRef[0]?.close() } }
     LaunchedEffect(profileReady, serverUrl, profileName, profileAbout) {
         if (profileReady && serverUrl.isNotBlank()) {
             LocalProfile.saveServerUrl(context, serverUrl)
@@ -202,10 +253,75 @@ private fun NexaConnectApp() {
                     }
                 }
             ) { padding ->
-                if (selectedContact != null) {
+                if (activeCall != null || incomingOffer != null) {
+                    CallScreen(
+                        contact = activeCall ?: incomingOffer!!.first,
+                        incoming = incomingOffer != null && activeCall == null,
+                        video = callVideo || (incomingOffer != null && incomingOffer!!.second.optString("mode") == "video"),
+                        status = callStatus, microphoneOn = microphoneOn, cameraOn = cameraOn,
+                        remoteTrack = remoteVideoTrack,
+                        onAccept = {
+                            val pending = incomingOffer
+                            if (pending != null) {
+                                val wantsVideo = pending.second.optString("mode") == "video"
+                                val required = if (wantsVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                    else arrayOf(Manifest.permission.RECORD_AUDIO)
+                                val missing = required.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                                if (missing.isNotEmpty()) {
+                                    queuedCall = pending.first to wantsVideo
+                                    callPermissionLauncher.launch(missing.toTypedArray())
+                                } else {
+                                    activeCall = pending.first
+                                    callVideo = wantsVideo
+                                    val manager = WebRtcCallManager(context, pending.first.id, wantsVideo,
+                                        sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
+                                        onState = { state -> mainHandler.post { callStatus = state } },
+                                        onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
+                                    callManagerRef[0] = manager
+                                    manager.acceptOffer(pending.second)
+                                    incomingOffer = null
+                                }
+                            }
+                        },
+                        onMute = {
+                            microphoneOn = !microphoneOn
+                            callManagerRef[0]?.setMicrophoneEnabled(microphoneOn)
+                        },
+                        onCamera = {
+                            cameraOn = !cameraOn
+                            callManagerRef[0]?.setCameraEnabled(cameraOn)
+                        },
+                        onEnd = {
+                            activeCall?.let { signaling.sendSignal("bye", it.id) }
+                            incomingOffer?.first?.let { signaling.sendSignal("bye", it.id) }
+                            callManagerRef[0]?.close()
+                            callManagerRef[0] = null
+                            activeCall = null; incomingOffer = null; remoteVideoTrack = null
+                        }
+                    )
+                } else if (selectedContact != null) {
                     ChatScreen(
                         contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
                         messages = liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() },
+                        onVoiceCall = { video ->
+                            val required = if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                else arrayOf(Manifest.permission.RECORD_AUDIO)
+                            val missing = required.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                            if (missing.isNotEmpty()) {
+                                queuedCall = selectedContact!! to video
+                                callPermissionLauncher.launch(missing.toTypedArray())
+                            } else {
+                                val peer = selectedContact!!
+                                callVideo = video; activeCall = peer
+                                val manager = WebRtcCallManager(context, peer.id, video,
+                                    sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
+                                    onState = { state -> mainHandler.post { callStatus = state } },
+                                    onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
+                                callManagerRef[0] = manager
+                                signaling.sendSignal("call-state", peer.id, JSONObject().put("mode", if (video) "video" else "voice"))
+                                manager.createOffer()
+                            }
+                        },
                         onSend = { message ->
                             signaling.sendChat(selectedContact!!.id, message)
                             liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }.add(ChatMessage(message, true))
