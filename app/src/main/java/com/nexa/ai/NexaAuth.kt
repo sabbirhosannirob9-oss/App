@@ -140,7 +140,7 @@ object NexaAuth {
         if (token.isBlank() || ids.isEmpty()) return emptyList()
         val safeIds = ids.filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }.distinct()
         if (safeIds.isEmpty()) return emptyList()
-        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&select=id,display_name,about,avatar_url,gender,age,gender_verified,location_verified"
+        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&age=gte.18&select=id,display_name,about,avatar_url,gender,age,gender_verified,location_verified"
         val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profiles?$query")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
         client.newCall(req).execute().use { response ->
