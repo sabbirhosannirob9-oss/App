@@ -61,6 +61,11 @@ class SignalingClient(
 
     fun send(value: JSONObject): Boolean = socket?.send(value.toString()) == true
 
+    fun syncConnections(userIds: List<String>) {
+        val array = org.json.JSONArray()
+        userIds.forEach { array.put(it) }
+        send(JSONObject().put("type", "sync-connections").put("userIds", array))
+    }
     fun setVisibility(online: Boolean) {
         send(JSONObject().put("type", "set-visibility").put("online", online))
     }
