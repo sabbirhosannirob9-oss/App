@@ -551,7 +551,12 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         name = profileName, about = profileAbout, gender = profileGender, age = profileAge,
                         avatarUrl = profileAvatar, online = online, onSignedOut = onSignedOut,
                         dark = dark, fg = fg, muted = secondary, panel = panel,
-                        onOnlineChange = { online = it },
+                        onOnlineChange = { visible ->
+                            online = visible
+                            Thread {
+                                runCatching { NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge, profileAvatar, visible) }
+                            }.start()
+                        },
                         onDarkChange = { dark = it },
                         serverUrl = serverUrl, signalState = signalState,
                         onServerUrlChange = { serverUrl = it; LocalProfile.saveServerUrl(context, it) },
@@ -560,7 +565,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             Thread {
                                 val result = runCatching {
                                     val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
-                                    NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl)
+                                    NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl, online)
                                     LocalProfile.save(context, name, about, gender, age, avatarUrl)
                                     avatarUrl
                                 }
