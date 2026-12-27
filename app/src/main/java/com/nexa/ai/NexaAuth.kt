@@ -9,6 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class PublicProfile(val id: String, val name: String, val about: String, val avatarUrl: String, val gender: String, val age: Int, val genderVerified: Boolean = false, val locationVerified: Boolean = false, val countryCode: String = "", val countryName: String = "")
@@ -229,7 +230,8 @@ object NexaAuth {
 
     fun verificationStatuses(context: Context): Map<String, String> {
         val token = accessToken(context)
-        if (token.isBlank()) return emptyMap()
+        val id = userId(context)
+        if (token.isBlank() || id.isBlank()) return emptyMap()
         val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profile_verification_requests?select=verification_type,status,created_at&order=created_at.desc&limit=20")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
         client.newCall(req).execute().use { response ->
