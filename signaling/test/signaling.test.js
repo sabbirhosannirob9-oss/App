@@ -46,6 +46,10 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     a.send(JSON.stringify({ type: "register", profile: { id: "peer-alpha-0001", name: "Alpha" } }));
     await registeredA;
 
+    const registeredB = waitFor(b, "registered");
+    b.send(JSON.stringify({ type: "register", profile: { id: "peer-bravo-0002", name: "Bravo" } }));
+    await registeredB;
+
     // Request a fresh list after both registrations instead of relying on
     // an unsolicited broadcast that may race with WebSocket message delivery.
     await delay(30);
