@@ -9,7 +9,8 @@ const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const GOOGLE_TRANSLATE_API_KEY = process.env.GOOGLE_TRANSLATE_API_KEY || "";
+const LIBRETRANSLATE_URL = String(process.env.LIBRETRANSLATE_URL || "https://translate.astian.org/translate").replace(/\/$/, "");
+const LIBRETRANSLATE_API_KEY = process.env.LIBRETRANSLATE_API_KEY || "";
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
   "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing"
@@ -319,9 +320,6 @@ const server = http.createServer(async (req, res) => {
   if (req.url === "/translate" && req.method === "POST") {
     res.setHeader("content-type", "application/json");
     res.setHeader("cache-control", "no-store");
-    if (!GOOGLE_TRANSLATE_API_KEY) {
-      res.writeHead(503); res.end(JSON.stringify({ error: "TRANSLATION_NOT_CONFIGURED" })); return;
-    }
     const authorization = String(req.headers.authorization || "");
     const accessToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
     if (!accessToken || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -354,22 +352,26 @@ const server = http.createServer(async (req, res) => {
       }
       const input = JSON.parse(raw || "{}");
       const text = String(input.text || "").trim();
-      const target = String(input.target || "").toLowerCase();
-      if (!text || text.length > 3000 || !/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i.test(target)) {
+      const target = String(input.target || "").toLowerCase().split("-")[0];
+      if (!text || text.length > 3000 || !/^[a-z]{2,3}$/i.test(target)) {
         res.writeHead(400); res.end(JSON.stringify({ error: "INVALID_TRANSLATION_REQUEST" })); return;
       }
-      const provider = await fetch("https://translation.googleapis.com/language/translate/v2?key=" + encodeURIComponent(GOOGLE_TRANSLATE_API_KEY), {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ q: text, target, format: "text" })
+      const body = { q: text, source: "auto", target, format: "text" };
+      if (LIBRETRANSLATE_API_KEY) body.api_key = LIBRETRANSLATE_API_KEY;
+      const provider = await fetch(LIBRETRANSLATE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15000)
       });
       const result = await provider.json().catch(() => ({}));
-      const translated = result?.data?.translations?.[0]?.translatedText;
+      const translated = result?.translatedText;
       if (!provider.ok || typeof translated !== "string" || !translated.trim()) {
         res.writeHead(502); res.end(JSON.stringify({ error: "TRANSLATION_UNAVAILABLE" })); return;
       }
       res.writeHead(200); res.end(JSON.stringify({ translatedText: translated, target }));
     } catch {
-      res.writeHead(400); res.end(JSON.stringify({ error: "TRANSLATION_FAILED" }));
+      res.writeHead(502); res.end(JSON.stringify({ error: "TRANSLATION_UNAVAILABLE" }));
     }
     return;
   }
@@ -381,7 +383,7 @@ const server = http.createServer(async (req, res) => {
       pushConfigured: Boolean(firebaseMessaging),
       chatStorageConfigured: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
       chatRetentionHours: 12,
-      translationConfigured: Boolean(GOOGLE_TRANSLATE_API_KEY),
+      translationConfigured: Boolean(LIBRETRANSLATE_URL),\n      translationProvider: "LibreTranslate",
     }));
     return;
   }
