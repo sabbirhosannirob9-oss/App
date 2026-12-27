@@ -969,8 +969,8 @@ private fun ProfileScreen(
         Spacer(Modifier.height(8.dp))
         Spacer(Modifier.height(18.dp))
         Text("Notifications & sounds", color = fg, fontWeight = FontWeight.Bold)
-        var alertsOn by remember { mutableStateOf(NexaAlerts.enabled(LocalContext.current)) }
-        var vibrationOn by remember { mutableStateOf(NexaAlerts.vibrate(LocalContext.current)) }
+        var alertsOn by remember { mutableStateOf(NexaAlerts.enabled(context)) }
+        var vibrationOn by remember { mutableStateOf(NexaAlerts.vibrate(context)) }
         val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
