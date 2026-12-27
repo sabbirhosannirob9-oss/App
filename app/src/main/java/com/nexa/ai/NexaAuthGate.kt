@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.concurrent.Executors
@@ -34,6 +37,7 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
     var welcome by remember { mutableStateOf(!NexaAuth.isSignedIn(context)) }
     var email by remember { mutableStateOf(NexaAuth.email(context)) }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var forgot by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -95,12 +99,41 @@ fun NexaAuthGate(content: @Composable (onSignedOut: () -> Unit) -> Unit) {
             Spacer(Modifier.height(28.dp))
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF121C2B)), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(20.dp)) {
-                    OutlinedTextField(value = email, onValueChange = { email = it.trim().take(120) }, modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Email address") }, singleLine = true)
+                    OutlinedTextField(
+                        value = email, onValueChange = { email = it.trim().take(120) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Email address") },
+                        singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                            focusedLabelColor = Color(0xFFB98AFF), unfocusedLabelColor = Color(0xFFB8C2D2),
+                            focusedBorderColor = Color(0xFF9B5CFF), unfocusedBorderColor = Color(0xFF526078),
+                            cursorColor = Color(0xFFB98AFF), focusedContainerColor = Color(0xFF0C1422),
+                            unfocusedContainerColor = Color(0xFF0C1422)
+                        ))
                     if (!forgot) {
                         Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(value = password, onValueChange = { password = it.take(72) }, modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it.take(72) },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Password") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                        tint = Color(0xFFB8C2D2)
+                                    )
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                                focusedLabelColor = Color(0xFFB98AFF), unfocusedLabelColor = Color(0xFFB8C2D2),
+                                focusedBorderColor = Color(0xFF9B5CFF), unfocusedBorderColor = Color(0xFF526078),
+                                cursorColor = Color(0xFFB98AFF), focusedContainerColor = Color(0xFF0C1422),
+                                unfocusedContainerColor = Color(0xFF0C1422)
+                            ))
                     }
                     Spacer(Modifier.height(18.dp))
                     Button(onClick = {
