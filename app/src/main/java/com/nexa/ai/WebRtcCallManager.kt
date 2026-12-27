@@ -16,6 +16,7 @@ class WebRtcCallManager(
     private val onState: (String) -> Unit,
     private val onRemoteVideo: (VideoTrack?) -> Unit,
     private val onDataMessage: (String) -> Unit = {},
+    private val onFileReceived: (String, String, ByteArray) -> Unit = { _, _, _ -> },
     private val dataOnly: Boolean = false
 ) {
     private val appContext = context.applicationContext
@@ -30,6 +31,10 @@ class WebRtcCallManager(
     private var localRenderer: SurfaceViewRenderer? = null
     private var remoteRenderer: SurfaceViewRenderer? = null
     @Volatile private var dataChannel: DataChannel? = null
+    private var incomingFileName = ""
+    private var incomingFileMime = "application/octet-stream"
+    private var incomingFileSize = 0
+    private var incomingFileBuffer = java.io.ByteArrayOutputStream()
 
     init {
         PeerConnectionFactory.initialize(
@@ -96,10 +101,26 @@ class WebRtcCallManager(
                 if (channel.state() == DataChannel.State.OPEN) onState("Peer connection ready")
             }
             override fun onMessage(buffer: DataChannel.Buffer) {
-                if (buffer.binary) return
                 val bytes = ByteArray(buffer.data.remaining())
                 buffer.data.get(bytes)
-                onDataMessage(String(bytes, Charsets.UTF_8))
+                if (buffer.binary) {
+                    incomingFileBuffer.write(bytes)
+                    if (incomingFileSize > 0 && incomingFileBuffer.size() >= incomingFileSize) {
+                        onFileReceived(incomingFileName, incomingFileMime, incomingFileBuffer.toByteArray())
+                        incomingFileBuffer = java.io.ByteArrayOutputStream()
+                        incomingFileSize = 0
+                    }
+                } else {
+                    val message = String(bytes, Charsets.UTF_8)
+                    runCatching { org.json.JSONObject(message) }.getOrNull()?.let { packet ->
+                        if (packet.optString("type") == "file-start") {
+                            incomingFileName = packet.optString("name", "attachment")
+                            incomingFileMime = packet.optString("mime", "application/octet-stream")
+                            incomingFileSize = packet.optInt("size", 0).coerceIn(0, 3 * 1024 * 1024)
+                            incomingFileBuffer = java.io.ByteArrayOutputStream()
+                        } else onDataMessage(message)
+                    } ?: onDataMessage(message)
+                }
             }
         })
     }
@@ -108,6 +129,23 @@ class WebRtcCallManager(
         val channel = dataChannel ?: return false
         if (channel.state() != DataChannel.State.OPEN) return false
         return channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8)), false))
+    }
+
+    fun sendFile(name: String, mime: String, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > 3 * 1024 * 1024) return false
+        val meta = org.json.JSONObject().put("type", "file-start")
+            .put("name", name.take(100)).put("mime", mime.take(100)).put("size", bytes.size)
+        if (!sendText(meta.toString())) return false
+        val channel = dataChannel ?: return false
+        var offset = 0
+        while (offset < bytes.size) {
+            if (channel.state() != DataChannel.State.OPEN) return false
+            val end = minOf(offset + 12 * 1024, bytes.size)
+            val chunk = bytes.copyOfRange(offset, end)
+            if (!channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(chunk), true))) return false
+            offset = end
+        }
+        return true
     }
 
     private fun startCamera() {
