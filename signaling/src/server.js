@@ -6,13 +6,16 @@ import { getMessaging } from "firebase-admin/messaging";
 
 const PORT = Number(process.env.PORT || 8787);
 const MAX_ROOM_SIZE = 2;
-const MAX_MESSAGE_BYTES = 64 * 1024;
+const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
+const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
+const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const AWAY_DISCOVER_GRACE_MS = 2 * 60 * 1000;
 const ROOM_RE = /^[A-Z0-9]{6,10}$/;
 const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
-  "connect-request", "connect-response", "sync-connections", "chat", "typing", "call-state", "offer", "answer", "ice", "bye"
+  "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "typing", "call-state", "offer", "answer", "ice", "bye"
 ]);
 
 const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
@@ -32,6 +35,32 @@ try {
   console.error("FCM initialization failed:", error.message);
 }
 
+async function persistChatMessage(senderId, recipientId, payload) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("CHAT_STORAGE_NOT_CONFIGURED");
+  const now = Date.now();
+  const response = await fetch(SUPABASE_URL + "/rest/v1/chat_messages", {
+    method: "POST",
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({ sender_id: senderId, recipient_id: recipientId, payload, created_at: new Date(now).toISOString(), expires_at: new Date(now + CHAT_RETENTION_MS).toISOString() })
+  });
+  if (!response.ok) { const detail = await response.text().catch(() => ""); throw new Error("CHAT_STORAGE_FAILED_" + response.status + ": " + detail.slice(0, 200)); }
+  const rows = await response.json();
+  return rows[0];
+}
+
+async function loadChatHistory(userId, peerId) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("CHAT_STORAGE_NOT_CONFIGURED");
+  const query = new URLSearchParams({
+    select: "id,sender_id,recipient_id,payload,created_at,expires_at",
+    or: "and(sender_id.eq." + userId + ",recipient_id.eq." + peerId + "),and(sender_id.eq." + peerId + ",recipient_id.eq." + userId + ")",
+    expires_at: "gt." + new Date().toISOString(), order: "created_at.asc", limit: "300"
+  });
+  const response = await fetch(SUPABASE_URL + "/rest/v1/chat_messages?" + query, {
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + SUPABASE_SERVICE_ROLE_KEY }
+  });
+  if (!response.ok) throw new Error("CHAT_HISTORY_FAILED_" + response.status);
+  return response.json();
+}
 async function pushUser(userId, data) {
   const token = pushTokens.get(userId);
   if (!token || !firebaseMessaging) return false;
@@ -103,7 +132,7 @@ function removePeer(ws) {
   ws.roomId = undefined;
 }
 
-function handlePeerMessage(ws, data) {
+async function handlePeerMessage(ws, data) {
   if (data.type === "register") {
     if (ws.userId) return send(ws, { type: "error", code: "ALREADY_REGISTERED" });
     const id = String(data.profile?.id || "").trim();
@@ -207,7 +236,40 @@ function handlePeerMessage(ws, data) {
     return;
   }
 
-  if (["chat", "typing", "call-state", "offer", "answer", "ice", "bye"].includes(data.type)) {
+  if (data.type === "chat-history") {
+    const peerId = String(data.with || "");
+    if (!connections.get(ws.userId)?.has(peerId)) return send(ws, { type: "error", code: "NOT_CONNECTED" });
+    try {
+      const messages = await loadChatHistory(ws.userId, peerId);
+      send(ws, { type: "chat-history", with: peerId, messages });
+    } catch (error) {
+      console.error("Chat history load failed:", error.message);
+      send(ws, { type: "error", code: error.message.startsWith("CHAT_STORAGE_NOT_CONFIGURED") ? "CHAT_STORAGE_NOT_CONFIGURED" : "CHAT_HISTORY_FAILED" });
+    }
+    return;
+  }
+
+  if (data.type === "chat") {
+    const to = String(data.to || "");
+    if (!connections.get(ws.userId)?.has(to)) return send(ws, { type: "error", code: "NOT_CONNECTED" });
+    const payload = data.payload && typeof data.payload === "object" ? data.payload : {};
+    const text = String(payload.text || "");
+    const attachment = payload.attachment;
+    if (text.length > 4000 || (attachment && (typeof attachment.base64 !== "string" || attachment.base64.length > 4500000))) return send(ws, { type: "error", code: "MESSAGE_TOO_LARGE" });
+    if (!text.trim() && !attachment) return send(ws, { type: "error", code: "EMPTY_MESSAGE" });
+    try {
+      const row = await persistChatMessage(ws.userId, to, payload);
+      const event = { type: "chat", id: row.id, from: ws.userId, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at };
+      sendUser(to, event);
+      send(ws, { type: "chat-sent", id: row.id, to, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at });
+      void pushUser(to, { kind: "message", title: "New message", body: "Message from " + self.profile.name });
+    } catch (error) {
+      console.error("Chat persistence failed:", error.message);
+      send(ws, { type: "error", code: error.message.startsWith("CHAT_STORAGE_NOT_CONFIGURED") ? "CHAT_STORAGE_NOT_CONFIGURED" : "CHAT_SEND_FAILED" });
+    }
+    return;
+  }
+  if (["typing", "call-state", "offer", "answer", "ice", "bye"].includes(data.type)) {
     const to = String(data.to || "");
     if (!connections.get(ws.userId)?.has(to)) {
       return send(ws, { type: "error", code: "NOT_CONNECTED" });
@@ -228,7 +290,9 @@ const server = http.createServer((req, res) => {
       ok: true, service: "ephemeral-signaling",
       online: [...onlineUsers.values()].filter(user => user.status === "online").length,
       rooms: rooms.size,
-      pushConfigured: Boolean(firebaseMessaging)
+      pushConfigured: Boolean(firebaseMessaging),
+      chatStorageConfigured: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
+      chatRetentionHours: 12
     }));
     return;
   }
@@ -271,7 +335,7 @@ wss.on("connection", ws => {
     }
     if (!data || typeof data.type !== "string") return send(ws, { type: "error", code: "BAD_MESSAGE" });
 
-    if (ALLOWED_PEER_TYPES.has(data.type)) return handlePeerMessage(ws, data);
+    if (ALLOWED_PEER_TYPES.has(data.type)) { void handlePeerMessage(ws, data).catch(error => { console.error("Peer message failed:", error.message); send(ws, { type: "error", code: "SERVER_ERROR" }); }); return; }
 
     if (data.type === "join") {
       if (ws.roomId) return send(ws, { type: "error", code: "ALREADY_JOINED" });
