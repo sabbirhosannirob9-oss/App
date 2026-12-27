@@ -10,7 +10,7 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
   const port = 19000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port), SUPABASE_URL: `http://127.0.0.1:${store.address().port}`, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
+    env: { ...process.env, PORT: String(port) },
     stdio: "ignore"
   });
   const sockets = [];
@@ -101,7 +101,6 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
-    store.close();
   }
 });
 
@@ -109,7 +108,7 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
   const port = 20000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), SUPABASE_URL: `http://127.0.0.1:${storePort}`, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
     stdio: "ignore"
   });
   const stored = [];
@@ -204,5 +203,6 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
+    store.close();
   }
 });
