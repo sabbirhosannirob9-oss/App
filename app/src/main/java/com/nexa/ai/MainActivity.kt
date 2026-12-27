@@ -158,7 +158,6 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     val typingUsers = remember { mutableStateMapOf<String, Boolean>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
-    val dataPeerManagerRef = remember { arrayOfNulls<WebRtcCallManager>(1) }
     val signaling = remember {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
@@ -196,38 +195,6 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         }
                         incomingRequests.removeAll { it.second.id == contact.id }
                     }
-                    "offer" -> {
-                        val from = event.optString("from")
-                        val payload = event.optJSONObject("payload") ?: JSONObject()
-                        val peer = contacts.firstOrNull { it.id == from } ?: Contact(from, "Connected person")
-                        if (payload.optString("mode") == "data") {
-                            val manager = WebRtcCallManager(context, peer.id, false,
-                                sendSignal = { type, to, body -> signalingRef[0]?.sendSignal(type, to, body) },
-                                onState = { state -> mainHandler.post { signalState = state } },
-                                onRemoteVideo = {},
-                                
-                                onDataMessage = { raw -> mainHandler.post {
-                                    runCatching { JSONObject(raw) }.getOrNull()?.let { packet ->
-                                        if (packet.optString("type") == "text") {
-                                            liveMessages.getOrPut(peer.id) { mutableStateListOf() }
-                                                .add(ChatMessage(packet.optString("body"), false))
-                                            if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name, packet.optString("body"))
-                                        }
-                                    }
-                                } },
-                                onFileReceived = { name, mime, bytes -> mainHandler.post {
-                                    liveMessages.getOrPut(peer.id) { mutableStateListOf() }
-                                        .add(ChatMessage(if (mime.startsWith("audio/")) "Voice message" else name, false,
-                                            if (mime.startsWith("image/")) bytes else null,
-                                            if (mime.startsWith("audio/")) bytes else null))
-                                    if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name, if (mime.startsWith("audio/")) "Voice message" else "Photo")
-                                } },
-                                dataOnly = true
-                            )
-                            dataPeerManagerRef[0]?.close()
-                            callManagerRef[0] = manager
-                            manager.acceptOffer(payload)
-                        }
                     "typing" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: JSONObject()
