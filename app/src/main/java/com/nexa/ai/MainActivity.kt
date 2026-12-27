@@ -147,7 +147,7 @@ private fun NexaConnectApp() {
             activeCall = peer
             val manager = WebRtcCallManager(context, peer.id, wantsVideo,
                 sendSignal = { type, to, payload -> signalingRef[0]?.sendSignal(type, to, payload) },
-                onState = { state -> mainHandler.post { callStatus = state } },
+                onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
                 onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } }
             )
             callManagerRef[0] = manager
@@ -370,6 +370,8 @@ private fun NexaConnectApp() {
                         remoteTrack = remoteVideoTrack,
                         onAttachRemoteRenderer = { renderer -> callManagerRef[0]?.attachRemoteRenderer(renderer) },
                         onAccept = {
+                            NexaAlerts.stopCallTone()
+                            callStatus = "Connecting…"
                             val pending = incomingOffer
                             if (pending != null) {
                                 val wantsVideo = pending.second.optString("mode") == "video"
@@ -384,7 +386,7 @@ private fun NexaConnectApp() {
                                     callVideo = wantsVideo
                                     val manager = WebRtcCallManager(context, pending.first.id, wantsVideo,
                                         sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
-                                        onState = { state -> mainHandler.post { callStatus = state } },
+                                        onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
                                         onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
                                     callManagerRef[0] = manager
                                     manager.acceptOffer(pending.second)
@@ -434,7 +436,7 @@ private fun NexaConnectApp() {
                                 callVideo = video; activeCall = peer
                                 val manager = WebRtcCallManager(context, peer.id, video,
                                     sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
-                                    onState = { state -> mainHandler.post { callStatus = state } },
+                                    onState = { state -> mainHandler.post { callStatus = state; if (state == "Connected") NexaAlerts.stopCallTone() } },
                                     onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
                                 callManagerRef[0] = manager
                                 signaling.sendSignal("call-state", peer.id, JSONObject().put("mode", if (video) "video" else "voice"))
