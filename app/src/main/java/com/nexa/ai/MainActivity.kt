@@ -1255,7 +1255,7 @@ private fun ProfileScreen(
         }
         Spacer(Modifier.height(18.dp))
         Text("Message translation", color = fg, fontWeight = FontWeight.Bold)
-        Text("Incoming messages will be translated into this language when supported. If translation fails, the original stays visible.", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text("Incoming text is translated when supported. Original text always stays visible if translation fails. Text is sent securely to the translation provider only when this setting is enabled; photos and voice notes are not translated.", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(value = languageSearch, onValueChange = { languageSearch = it; languageExpanded = true },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
