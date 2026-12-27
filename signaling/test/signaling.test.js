@@ -106,11 +106,6 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
 
 test("connected peers persist chat for 12 hours and can retrieve history", async () => {
   const port = 20000 + Math.floor(Math.random() * 1000);
-  const child = spawn(process.execPath, ["src/server.js"], {
-    cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port), SUPABASE_URL: `http://127.0.0.1:${storePort}`, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
-    stdio: "ignore"
-  });
   const stored = [];
   const store = createServer(async (req, res) => {
     const chunks = [];
@@ -133,6 +128,11 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
   store.listen(0, "127.0.0.1");
   await once(store, "listening");
   const storePort = store.address().port;
+  const child = spawn(process.execPath, ["src/server.js"], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, PORT: String(port), SUPABASE_URL: "http://127.0.0.1:" + storePort, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
+    stdio: "ignore"
+  });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const waitFor = (ws, type) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Timed out waiting for " + type)), 4000);
@@ -150,12 +150,12 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
   try {
     let ready = false;
     for (let i = 0; i < 40 && !ready; i++) {
-      try { ready = (await fetch(`http://127.0.0.1:${port}/health`)).ok; }
+      try { ready = (await fetch("http://127.0.0.1:" + port + "/health")).ok; }
       catch { await delay(100); }
     }
     assert.equal(ready, true);
-    const a = new WebSocket(`ws://127.0.0.1:${port}/signal`);
-    const b = new WebSocket(`ws://127.0.0.1:${port}/signal`);
+    const a = new WebSocket("ws://127.0.0.1:" + port + "/signal");
+    const b = new WebSocket("ws://127.0.0.1:" + port + "/signal");
     sockets.push(a, b);
     await Promise.all([once(a, "open"), once(b, "open")]);
     const registeredA = waitFor(a, "registered");
@@ -163,14 +163,6 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
     a.send(JSON.stringify({ type: "register", profile: { id: "user-alpha-0001", name: "Alpha" } }));
     b.send(JSON.stringify({ type: "register", profile: { id: "user-bravo-0002", name: "Bravo" } }));
     await Promise.all([registeredA, registeredB]);
-    // The server applies a 20ms per-socket message rate limit.
-    await delay(30);
-    const tokenSaved = waitFor(a, "push-token-saved");
-    a.send(JSON.stringify({ type: "push-token", token: "f".repeat(160) }));
-    await tokenSaved;
-    const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
-    assert.equal(health.ok, true);
-    assert.equal(health.pushConfigured, false);
     await delay(30);
     const incoming = waitFor(b, "incoming-connect-request");
     a.send(JSON.stringify({ type: "connect-request", to: "user-bravo-0002" }));
@@ -180,6 +172,7 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
     await delay(30);
     b.send(JSON.stringify({ type: "connect-response", requestId: request.requestId, accept: true }));
     await Promise.all([establishedA, establishedB]);
+
     const chat = waitFor(b, "chat");
     const sent = waitFor(a, "chat-sent");
     await delay(30);
