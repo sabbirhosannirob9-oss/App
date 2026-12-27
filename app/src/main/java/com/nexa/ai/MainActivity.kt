@@ -1074,28 +1074,31 @@ private fun CallActionButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 }
 @Composable
 private fun ProfileScreen(
-    name: String, about: String, online: Boolean, dark: Boolean, fg: Color, muted: Color,
-    onSignedOut: () -> Unit,
+    name: String, about: String, gender: String, age: Int, avatarUrl: String,
+    online: Boolean, dark: Boolean, fg: Color, muted: Color, onSignedOut: () -> Unit,
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
-    onSave: (String, String) -> Unit, padding: PaddingValues
+    onSave: (String, String, String, Int, Uri?) -> Unit, padding: PaddingValues
 ) {
     val context = LocalContext.current
     var editName by remember(name) { mutableStateOf(name) }
     var editAbout by remember(about) { mutableStateOf(about) }
+    var editGender by remember(gender) { mutableStateOf(gender) }
+    var editAge by remember(age) { mutableStateOf(age.toString()) }
+    var avatarUri by remember { mutableStateOf<Uri?>(null) }
+    var genderExpanded by remember { mutableStateOf(false) }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("Your profile is stored on this device", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(58.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))),
-                Alignment.Center) {
-                Text(name.take(1).uppercase(), color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            }
+            AvatarView(avatarUrl, name, 58.dp, avatarUri)
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
                 Text(name, color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text(if (online) "Online by default" else "Offline", color = if (online) Aqua else muted, fontSize = 10.sp)
+                Text(if (online) "Visible as active" else "Hidden from Discover", color = if (online) Aqua else muted, fontSize = 10.sp)
+                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Change avatar" else "Photo selected") }
             }
             Switch(checked = online, onCheckedChange = onOnlineChange)
         }
@@ -1103,10 +1106,28 @@ private fun ProfileScreen(
         OutlinedTextField(value = editName, onValueChange = { editName = it.take(32) },
             modifier = Modifier.fillMaxWidth(), label = { Text("Display name") }, singleLine = true)
         Spacer(Modifier.height(10.dp))
+        Box {
+            OutlinedButton(onClick = { genderExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(editGender, Modifier.weight(1f), textAlign = TextAlign.Start); Icon(Icons.Default.ExpandMore, null)
+            }
+            DropdownMenu(expanded = genderExpanded, onDismissRequest = { genderExpanded = false }) {
+                listOf("Woman", "Man", "Non-binary", "Prefer not to say").forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { editGender = option; genderExpanded = false })
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = editAge, onValueChange = { editAge = it.filter(Char::isDigit).take(2) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Age") }, singleLine = true)
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(value = editAbout, onValueChange = { editAbout = it.take(100) },
             modifier = Modifier.fillMaxWidth(), label = { Text("About") }, maxLines = 3)
         Spacer(Modifier.height(10.dp))
-        Button(onClick = { if (editName.isNotBlank()) onSave(editName.trim(), editAbout.trim()) },
+        Button(onClick = {
+            val parsedAge = editAge.toIntOrNull()
+            if (editName.isNotBlank() && parsedAge != null && parsedAge in 13..99)
+                onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, avatarUri)
+        }, enabled = editName.isNotBlank() && editAge.toIntOrNull() in 13..99,
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
