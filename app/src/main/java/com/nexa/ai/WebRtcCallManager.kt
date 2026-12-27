@@ -69,10 +69,10 @@ class WebRtcCallManager(
             override fun onDataChannel(channel: DataChannel) {}
             override fun onRenegotiationNeeded() {}
             override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<MediaStream>) {
-                (receiver.track() as? VideoTrack)?.let { onRemoteVideo(it) }
+                (receiver.track() as? VideoTrack)?.let { remoteVideo = it; onRemoteVideo(it) }
             }
             override fun onTrack(transceiver: RtpTransceiver) {
-                (transceiver.receiver.track() as? VideoTrack)?.let { onRemoteVideo(it) }
+                (transceiver.receiver.track() as? VideoTrack)?.let { remoteVideo = it; onRemoteVideo(it) }
             }
         }) ?: error("Could not create WebRTC peer connection")
 
