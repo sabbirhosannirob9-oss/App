@@ -147,7 +147,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var profileSaving by remember { mutableStateOf(false) }
     var online by remember { mutableStateOf(LocalProfile.isDiscoverable(context)) }
     var dark by remember { mutableStateOf(true) }
-    var tab by remember { mutableStateOf("Active") }
+    var tab by remember { mutableStateOf("Discover") }
+    var genderFilter by remember { mutableStateOf("Everyone") }
     var selectedContact by remember { mutableStateOf<Contact?>(null) }
     var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
     var serverUrl by remember { mutableStateOf(LocalProfile.serverUrl(context)) }
@@ -476,17 +477,17 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 bottomBar = {
                     if (selectedContact == null) NavigationBar(containerColor = panel) {
                         val items = listOf(
-                            Triple("Active", Icons.Default.Explore, "Discover"),
+                            Triple("Discover", Icons.Default.Explore, "Discover"),
+                            Triple("Chats", Icons.Default.ChatBubbleOutline, "Chats"),
                             Triple("Connections", Icons.Default.PeopleAlt, "Connections"),
-                            Triple("Inbox", Icons.Default.ChatBubbleOutline, "Inbox"),
-                            Triple("Profile", Icons.Default.PersonOutline, "Profile")
+                            Triple("Me", Icons.Default.PersonOutline, "Profile")
                         )
                         items.forEach { item ->
                             NavigationBarItem(
                                 selected = tab == item.first,
                                 onClick = { tab = item.first },
                                 icon = { Icon(item.second, contentDescription = item.third) },
-                                label = { Text(item.first, fontSize = 9.sp) }
+                                label = { Text(item.third, fontSize = 10.sp, fontWeight = if (tab == item.first) FontWeight.SemiBold else FontWeight.Normal) }
                             )
                         }
                     }
@@ -599,6 +600,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         onBack = { signaling.sendTyping(selectedContact!!.id, false); selectedContact = null }
                     )
                 } else when (tab) {
+                     "Chats" -> InboxScreen(
+                        contacts = contacts, fg = fg, muted = secondary, panel = panel,
+                        onOpen = { selectedContact = it }, padding = padding
+                    )
                     "Connections" -> ConnectionsScreen(
                         contacts = contacts, requests = incomingRequests.toList(), fg = fg, muted = secondary, panel = panel,
                         onAccept = { request -> signaling.respondConnection(request.first, true) },
@@ -610,11 +615,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         },
                         padding = padding
                     )
-                    "Inbox" -> InboxScreen(
-                        contacts = contacts, fg = fg, muted = secondary, panel = panel,
-                        onOpen = { selectedContact = it }, padding = padding
-                    )
-                    "Profile" -> ProfileScreen(
+                    "Me" -> ProfileScreen(
                         name = profileName, about = profileAbout, gender = profileGender, age = profileAge,
                         avatarUrl = profileAvatar, online = online, onSignedOut = onSignedOut,
                         dark = dark, fg = fg, muted = secondary, panel = panel,
@@ -651,7 +652,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     else -> ActiveScreen(
                         name = profileName, online = online, fg = fg, muted = secondary,
                         panel = panel, padding = padding, users = activeUsers.toList(),
-                        signalState = signalState,
+                        signalState = signalState, genderFilter = genderFilter,
+                        onGenderFilterChange = { genderFilter = it },
                         onConnect = { signaling.requestConnection(it.id) },
                         onOnlineChange = { online = it }
                     )
@@ -821,6 +823,7 @@ private fun ProfileSetupScreen(
 private fun ActiveScreen(
     name: String, online: Boolean, fg: Color, muted: Color, panel: Color,
     padding: PaddingValues, users: List<Contact>, signalState: String,
+    genderFilter: String, onGenderFilterChange: (String) -> Unit,
     onConnect: (Contact) -> Unit, onOnlineChange: (Boolean) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -830,7 +833,7 @@ private fun ActiveScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Discover", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Discover people who are online", color = muted, fontSize = 11.sp)
+                    Text("Meet new people. Start a conversation.", color = muted, fontSize = 11.sp)
                 }
                 Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp))
                     .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
@@ -850,6 +853,14 @@ private fun ActiveScreen(
             }
         }
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Everyone", "Women", "Men").forEach { option ->
+                    FilterChip(selected = genderFilter == option, onClick = { onGenderFilterChange(option) },
+                        label = { Text(option, fontSize = 11.sp) }, leadingIcon = if (genderFilter == option) ({ Icon(Icons.Default.Check, null, modifier = Modifier.size(15.dp)) }) else null)
+                }
+            }
+        }
+        item {
             OutlinedTextField(value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Search people") }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -860,7 +871,13 @@ private fun ActiveScreen(
                 "People who are online will appear here. Invite someone to Nexa Connect to get started.",
                 Icons.Default.Explore, fg, muted)
         }
-        items(users.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) { user ->
+        items(users.filter { user ->
+            user.name.contains(query, ignoreCase = true) && when (genderFilter) {
+                "Women" -> user.gender.equals("Woman", true)
+                "Men" -> user.gender.equals("Man", true)
+                else -> true
+            }
+        }, key = { it.id }) { user ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(13.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 AvatarView(user.avatarUrl, user.name, 54.dp)
@@ -1217,6 +1234,25 @@ private fun ProfileScreen(
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Verification center", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Spacer(Modifier.height(9.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.FactCheck, null, tint = Aqua)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("Gender", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Self-declared · Not independently verified", color = muted, fontSize = 10.sp)
+            }
+            Text("Pending", color = muted, fontSize = 10.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.LocationOn, null, tint = Aqua)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text("Location", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Location verification is not enabled yet", color = muted, fontSize = 10.sp)
+            }
+            Text("Pending", color = muted, fontSize = 10.sp)
+        }
         Text("Your chosen profile details appear in Discover.", color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(16.dp),
@@ -1386,7 +1422,7 @@ private fun ProfileScreen(
         )
         Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("Your Discover profile is stored in your account. Connected contact names stay on this phone. Chat messages, images, voice notes and call history are not stored.",
+        Text("Your Discover profile is stored in your account. Connected contact names stay on this phone. Chat messages and media are retained for up to 12 hours, then deleted automatically.",
             color = muted, fontSize = 11.sp, lineHeight = 17.sp)
         Spacer(Modifier.height(16.dp))
         Text("Nexa Connect • Android", color = muted, fontSize = 10.sp)
