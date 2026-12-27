@@ -685,7 +685,7 @@ private fun ProfileSetupScreen(
     var name by remember { mutableStateOf("") }
     var about by remember { mutableStateOf("") }
     var gender by remember { mutableStateOf("Prefer not to say") }
-    var ageText by remember { mutableStateOf("18") }
+    var ageText by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
@@ -737,7 +737,7 @@ private fun ProfileSetupScreen(
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
             else Text("Continue to Nexa", fontWeight = FontWeight.Bold)
         }
-        if (ageText.isNotBlank() && ageText.toIntOrNull() !in 13..99)
+        if (ageText.isNotBlank() && ageText.toIntOrNull()?.let { it in 13..99 } != true)
             Text("Age must be between 13 and 99.", color = Color(0xFFFF9A9A), fontSize = 11.sp)
     }
 }
