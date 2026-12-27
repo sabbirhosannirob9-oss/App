@@ -177,10 +177,6 @@ function handlePeerMessage(ws, data) {
     const target = onlineUsers.get(to);
     if (!target) return send(ws, { type: "peer-offline", userId: to });
     send(target.ws, { type: data.type, from: ws.userId, payload: data.payload ?? null });
-    if (data.type === "bye") {
-      connections.get(ws.userId)?.delete(to);
-      connections.get(to)?.delete(ws.userId);
-    }
     return;
   }
 }
