@@ -369,6 +369,7 @@ private fun NexaConnectApp() {
                         status = callStatus, microphoneOn = microphoneOn, cameraOn = cameraOn,
                         remoteTrack = remoteVideoTrack,
                         onAttachRemoteRenderer = { renderer -> callManagerRef[0]?.attachRemoteRenderer(renderer) },
+                        onAttachLocalRenderer = { renderer -> callManagerRef[0]?.attachLocalRenderer(renderer) },
                         onAccept = {
                             NexaAlerts.stopCallTone()
                             callStatus = "Connecting…"
@@ -862,82 +863,91 @@ private fun CallScreen(
     contact: Contact, incoming: Boolean, video: Boolean, status: String,
     microphoneOn: Boolean, cameraOn: Boolean, remoteTrack: org.webrtc.VideoTrack?,
     onAttachRemoteRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
+    onAttachLocalRenderer: (org.webrtc.SurfaceViewRenderer) -> Unit,
     onAccept: () -> Unit, onMute: () -> Unit, onCamera: () -> Unit, onEnd: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(
-        Brush.verticalGradient(listOf(Color(0xFF09051B), Color(0xFF16052E), Color(0xFF050713)))
-    ).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(26.dp))
-        Text(if (incoming) "Incoming call" else if (video) "Video call" else "Voice call",
-            color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text(status, color = Color(0xFFBFA6FF), fontSize = 12.sp)
+    val connected = status.equals("Connected", ignoreCase = true)
+    val waiting = status.contains("Connecting", true) || status.contains("Calling", true) || status.contains("Ringing", true)
+    val statusLabel = when {
+        connected -> "Connected"
+        status.contains("failed", true) -> "Connection failed"
+        status.contains("reconnect", true) -> "Reconnecting…"
+        incoming -> "Incoming call"
+        status.contains("Ringing", true) -> "Ringing…"
+        status.contains("Calling", true) -> "Calling…"
+        else -> "Connecting…"
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101827), Color(0xFF080D17), Color(0xFF03060C))))) {
         if (video && !incoming) {
-            Spacer(Modifier.height(22.dp))
-            AndroidView(
-                factory = { ctx ->
-                    org.webrtc.SurfaceViewRenderer(ctx).also { renderer ->
-                        renderer.setZOrderMediaOverlay(false)
-                        onAttachRemoteRenderer(renderer)
+            AndroidView(factory = { ctx -> org.webrtc.SurfaceViewRenderer(ctx).also { renderer ->
+                renderer.setZOrderMediaOverlay(false); onAttachRemoteRenderer(renderer)
+            } }, modifier = Modifier.fillMaxSize(), update = { })
+            if (remoteTrack == null) {
+                Column(Modifier.align(Alignment.Center).padding(bottom = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(112.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF526B91), Color(0xFF263650)))), Alignment.Center) {
+                        Text(contact.name.take(1).uppercase(), color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Bold)
                     }
-                },
-                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)),
-                update = { }
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(150.dp).clip(CircleShape).background(
-                Brush.radialGradient(listOf(Color(0xFFB000FF), Color(0xFF4B16FF), Color(0xFF1B0A43)))
-            ), Alignment.Center) {
-                Text(contact.name.take(1).uppercase(), color = Color.White, fontSize = 62.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(22.dp))
-            Text(contact.name, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(if (incoming) "Wants to connect with you" else "Private peer-to-peer call",
-                color = Color(0xFFB9B4CC), fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically) {
-            if (!incoming) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(onClick = onMute, modifier = Modifier.size(58.dp).background(Color(0xFF24243B), CircleShape)) {
-                        Icon(if (microphoneOn) Icons.Default.Mic else Icons.Default.MicOff, null, tint = Color.White)
-                    }
-                    Text("Mic", color = Color.White, fontSize = 11.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Text(contact.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(statusLabel, color = Color(0xFFD2D9E5), fontSize = 13.sp)
                 }
-                if (video) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(onClick = onCamera, modifier = Modifier.size(58.dp).background(Color(0xFF24243B), CircleShape)) {
-                        Icon(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, null, tint = Color.White)
+            }
+            if (cameraOn) {
+                AndroidView(factory = { ctx -> org.webrtc.SurfaceViewRenderer(ctx).also { renderer ->
+                    renderer.setZOrderMediaOverlay(true); onAttachLocalRenderer(renderer)
+                } }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 54.dp, end = 18.dp).width(104.dp).height(150.dp).clip(RoundedCornerShape(18.dp)), update = { })
+            }
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Box(Modifier.size(142.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF49658A), Color(0xFF24354E)))), Alignment.Center) {
+                    Text(contact.name.take(1).uppercase(), color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(24.dp))
+                Text(contact.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(statusLabel, color = Color(0xFFB9C6D8), fontSize = 14.sp)
+                if (waiting) { Spacer(Modifier.height(10.dp)); Text("Nexa Connect • Private call", color = Color(0xFF77869B), fontSize = 11.sp) }
+            }
+        }
+        if (video && !incoming) {
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 20.dp, top = 22.dp, end = 138.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column { Text(contact.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(statusLabel, color = Color(0xFFD1D8E3), fontSize = 12.sp) }
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE9080D17), Color(0xFF080D17)))).padding(start = 22.dp, end = 22.dp, top = 42.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (incoming) {
+                Text("Incoming " + (if (video) "video " else "") + "call", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(22.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onEnd, modifier = Modifier.size(64.dp).background(Color(0xFFE44755), CircleShape)) { Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(27.dp)) }
+                        Spacer(Modifier.height(7.dp)); Text("Decline", color = Color.White, fontSize = 12.sp)
                     }
-                    Text("Camera", color = Color.White, fontSize = 11.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onAccept, modifier = Modifier.size(64.dp).background(Color(0xFF16A765), CircleShape)) { Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(27.dp)) }
+                        Spacer(Modifier.height(7.dp)); Text("Accept", color = Color.White, fontSize = 12.sp)
+                    }
                 }
             } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(onClick = onEnd, modifier = Modifier.size(66.dp).background(Color(0xFFE62945), CircleShape)) {
-                        Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                    Text("Decline", color = Color.White, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    CallActionButton(if (microphoneOn) Icons.Default.Mic else Icons.Default.MicOff, if (microphoneOn) "Mute" else "Unmute", !microphoneOn, onClick = onMute)
+                    if (video) { Spacer(Modifier.width(24.dp)); CallActionButton(if (cameraOn) Icons.Default.Videocam else Icons.Default.VideocamOff, if (cameraOn) "Camera on" else "Camera off", !cameraOn, onClick = onCamera) }
+                    Spacer(Modifier.width(24.dp)); CallActionButton(Icons.Default.CallEnd, "End", true, danger = true, onClick = onEnd)
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(onClick = onAccept, modifier = Modifier.size(66.dp).background(Color(0xFF00C76A), CircleShape)) {
-                        Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                    }
-                    Text("Accept", color = Color.White, fontSize = 11.sp)
-                }
-            }
-            if (!incoming) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(onClick = onEnd, modifier = Modifier.size(66.dp).background(Color(0xFFE62945), CircleShape)) {
-                    Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-                Text("End", color = Color.White, fontSize = 11.sp)
             }
         }
-        Spacer(Modifier.height(20.dp))
     }
 }
 
+@Composable
+private fun CallActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(onClick = onClick, modifier = Modifier.size(58.dp).background(when { danger -> Color(0xFFE44755); active -> Color(0xFF52627A); else -> Color(0xFF263449) }, CircleShape)) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(7.dp)); Text(label, color = Color.White, fontSize = 11.sp)
+    }
+}
 @Composable
 private fun ProfileScreen(
     name: String, about: String, online: Boolean, dark: Boolean, fg: Color, muted: Color,
