@@ -2,6 +2,8 @@ package com.nexa.ai
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 
 class NexaMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
@@ -12,6 +14,7 @@ class NexaMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         NexaAlerts.ensureChannels(this)
         val kind = message.data["kind"] ?: "message"
         val title = message.data["title"] ?: when (kind) {
