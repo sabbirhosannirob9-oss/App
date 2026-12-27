@@ -28,6 +28,7 @@ class WebRtcCallManager(
     private var cameraCapturer: CameraVideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var localRenderer: SurfaceViewRenderer? = null
+    private var remoteRenderer: SurfaceViewRenderer? = null
     @Volatile private var dataChannel: DataChannel? = null
 
     init {
@@ -72,10 +73,10 @@ class WebRtcCallManager(
             override fun onDataChannel(channel: DataChannel) { attachDataChannel(channel) }
             override fun onRenegotiationNeeded() {}
             override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<MediaStream>) {
-                (receiver.track() as? VideoTrack)?.let { remoteVideo = it; onRemoteVideo(it) }
+                (receiver.track() as? VideoTrack)?.let { remoteVideo = it; remoteRenderer?.let(it::addSink); onRemoteVideo(it) }
             }
             override fun onTrack(transceiver: RtpTransceiver) {
-                (transceiver.receiver.track() as? VideoTrack)?.let { remoteVideo = it; onRemoteVideo(it) }
+                (transceiver.receiver.track() as? VideoTrack)?.let { remoteVideo = it; remoteRenderer?.let(it::addSink); onRemoteVideo(it) }
             }
         }) ?: error("Could not create WebRTC peer connection")
 
@@ -139,6 +140,7 @@ class WebRtcCallManager(
     }
 
     fun attachRemoteRenderer(renderer: SurfaceViewRenderer) {
+        remoteRenderer = renderer
         renderer.init(egl.eglBaseContext, null)
         renderer.setEnableHardwareScaler(true)
         renderer.setMirror(false)
@@ -218,6 +220,7 @@ class WebRtcCallManager(
         runCatching { cameraCapturer?.stopCapture() }
         videoTrack?.let { track -> localRenderer?.let { track.removeSink(it) }; track.dispose() }
         runCatching { localRenderer?.release() }
+        runCatching { remoteVideo?.let { track -> remoteRenderer?.let(track::removeSink) }; remoteRenderer?.release() }
         runCatching { surfaceHelper?.dispose() }
         runCatching { cameraCapturer?.dispose() }
         runCatching { dataChannel?.close(); dataChannel?.dispose() }
