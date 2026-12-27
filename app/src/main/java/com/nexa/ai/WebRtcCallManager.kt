@@ -31,6 +31,7 @@ class WebRtcCallManager(
     private var localRenderer: SurfaceViewRenderer? = null
     private var remoteRenderer: SurfaceViewRenderer? = null
     @Volatile private var dataChannel: DataChannel? = null
+    private val pendingIce = mutableListOf<IceCandidate>()
     private var incomingFileName = ""
     private var incomingFileMime = "application/octet-stream"
     private var incomingFileSize = 0
@@ -209,6 +210,7 @@ class WebRtcCallManager(
         val desc = SessionDescription(SessionDescription.Type.OFFER, payload.optString("sdp"))
         peer.setRemoteDescription(object : SdpObserver {
             override fun onSetSuccess() {
+                flushPendingIce()
                 peer.createAnswer(object : SdpObserver {
                     override fun onCreateSuccess(answer: SessionDescription) {
                         peer.setLocalDescription(object : SdpObserver {
@@ -234,7 +236,7 @@ class WebRtcCallManager(
     fun acceptAnswer(payload: org.json.JSONObject) {
         val desc = SessionDescription(SessionDescription.Type.ANSWER, payload.optString("sdp"))
         peer.setRemoteDescription(object : SdpObserver {
-            override fun onSetSuccess() { onState("Connecting…") }
+            override fun onSetSuccess() { flushPendingIce(); onState("Connecting…") }
             override fun onSetFailure(error: String) { onState("Answer rejected: $error") }
             override fun onCreateSuccess(desc: SessionDescription) {}
             override fun onCreateFailure(error: String) {}
@@ -247,7 +249,12 @@ class WebRtcCallManager(
             payload.optInt("sdpMLineIndex"),
             payload.optString("candidate")
         )
-        peer.addIceCandidate(candidate)
+        if (peer.remoteDescription == null) pendingIce.add(candidate) else peer.addIceCandidate(candidate)
+    }
+
+    private fun flushPendingIce() {
+        pendingIce.toList().forEach { peer.addIceCandidate(it) }
+        pendingIce.clear()
     }
 
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack.setEnabled(enabled) }
