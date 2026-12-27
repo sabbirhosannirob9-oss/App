@@ -400,9 +400,7 @@ const wss = new WebSocketServer({
 
 server.on("upgrade", async (req, socket, head) => {
   if (req.url !== "/signal") {
-    socket.write("HTTP/1.1 404 Not Found\r
-\r
-");
+    socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
     socket.destroy();
     return;
   }
@@ -414,10 +412,7 @@ server.on("upgrade", async (req, socket, head) => {
     const authorization = String(req.headers.authorization || "");
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
     if (!token || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-      socket.write("HTTP/1.1 401 Unauthorized\r
-Connection: close\r
-\r
-");
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
@@ -432,10 +427,7 @@ Connection: close\r
         throw new Error("Invalid authenticated user id");
       }
     } catch {
-      socket.write("HTTP/1.1 401 Unauthorized\r
-Connection: close\r
-\r
-");
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
