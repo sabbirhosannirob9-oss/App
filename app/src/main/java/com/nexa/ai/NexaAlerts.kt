@@ -19,6 +19,7 @@ object NexaAlerts {
     private const val VIBRATE = "vibrate"
     private const val MESSAGE_URI = "message_uri"
     private const val CALL_URI = "call_uri"
+    private const val RINGBACK_URI = "ringback_uri"
     private var ringtone: Ringtone? = null
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -26,10 +27,12 @@ object NexaAlerts {
     fun vibrate(context: Context) = prefs(context).getBoolean(VIBRATE, true)
     fun messageUri(context: Context): Uri? = prefs(context).getString(MESSAGE_URI, null)?.let(Uri::parse)
     fun callUri(context: Context): Uri? = prefs(context).getString(CALL_URI, null)?.let(Uri::parse)
+    fun ringbackUri(context: Context): Uri? = prefs(context).getString(RINGBACK_URI, null)?.let(Uri::parse)
     fun setEnabled(context: Context, value: Boolean) { prefs(context).edit().putBoolean(ENABLED, value).apply() }
     fun setVibrate(context: Context, value: Boolean) { prefs(context).edit().putBoolean(VIBRATE, value).apply() }
     fun setMessageUri(context: Context, uri: Uri?) { prefs(context).edit().putString(MESSAGE_URI, uri?.toString()).apply() }
     fun setCallUri(context: Context, uri: Uri?) { prefs(context).edit().putString(CALL_URI, uri?.toString()).apply() }
+    fun setRingbackUri(context: Context, uri: Uri?) { prefs(context).edit().putString(RINGBACK_URI, uri?.toString()).apply() }
 
     private fun channelId(context: Context, kind: String): String {
         val uri = if (kind == "calls") callUri(context) else messageUri(context)
@@ -79,6 +82,15 @@ object NexaAlerts {
         stopCallTone()
         if (!enabled(context)) return
         val uri = callUri(context) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        ringtone = RingtoneManager.getRingtone(context.applicationContext, uri)?.also {
+            if (Build.VERSION.SDK_INT >= 28) it.isLooping = true
+            it.play()
+        }
+    }
+    fun startRingbackTone(context: Context) {
+        stopCallTone()
+        if (!enabled(context)) return
+        val uri = ringbackUri(context) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         ringtone = RingtoneManager.getRingtone(context.applicationContext, uri)?.also {
             if (Build.VERSION.SDK_INT >= 28) it.isLooping = true
             it.play()
