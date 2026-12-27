@@ -117,6 +117,41 @@ internal fun NexaFaceVerificationDialog(
                 }
         }
     }
+    // Allow users to take the reference selfie directly with the device camera.
+    val referenceCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap == null) {
+            resultMessage = "Camera capture cancelled. Try again."
+        } else {
+            resultMessage = "Checking your camera selfie…"
+            val options = FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .build()
+            val validator = FaceDetection.getClient(options)
+            validator.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { faces ->
+                    validator.close()
+                    if (faces.size != 1) {
+                        bitmap.recycle()
+                        resultMessage = if (faces.isEmpty()) "No face found. Take a clear, front-facing selfie."
+                        else "More than one face found. Take a selfie with only you."
+                    } else {
+                        referenceBitmap = bitmap
+                        stage = "camera"
+                        savedVerificationStatus = "pending_live_check"
+                        context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
+                            .putString("face_verification_status", savedVerificationStatus)
+                            .putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
+                        resultMessage = "Reference selfie ready. Allow camera access for the live liveness check."
+                    }
+                }
+                .addOnFailureListener {
+                    validator.close()
+                    bitmap.recycle()
+                    resultMessage = "Could not check the camera selfie. Please try again."
+                }
+        }
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraGranted = granted
         if (!granted) resultMessage = "Camera permission is required for the live check."
@@ -172,11 +207,18 @@ internal fun NexaFaceVerificationDialog(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { referencePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(),
+                    Button(onClick = { referenceCamera.launch(null) }, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = FaceViolet), shape = RoundedCornerShape(13.dp)) {
+                        Icon(Icons.Default.PhotoCamera, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Take reference selfie")
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    OutlinedButton(onClick = { referencePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(13.dp)) {
                         Icon(Icons.Default.PhotoLibrary, null)
                         Spacer(Modifier.width(7.dp))
-                        Text("Choose reference photo")
+                        Text("Choose from gallery")
                     }
                 } else {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
