@@ -11,7 +11,7 @@ import org.json.JSONArray
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class PublicProfile(val id: String, val name: String, val about: String, val avatarUrl: String, val gender: String, val age: Int)
+data class PublicProfile(val id: String, val name: String, val about: String, val avatarUrl: String, val gender: String, val age: Int, val genderVerified: Boolean = false, val locationVerified: Boolean = false)
 
 data class NexaAuthResult(val success: Boolean, val message: String, val userId: String = "", val accessToken: String = "")
 
@@ -140,7 +140,7 @@ object NexaAuth {
         if (token.isBlank() || ids.isEmpty()) return emptyList()
         val safeIds = ids.filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }.distinct()
         if (safeIds.isEmpty()) return emptyList()
-        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&select=id,display_name,about,avatar_url,gender,age"
+        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&select=id,display_name,about,avatar_url,gender,age,gender_verified,location_verified"
         val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profiles?$query")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
         client.newCall(req).execute().use { response ->
@@ -150,7 +150,7 @@ object NexaAuth {
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
                 PublicProfile(row.optString("id"), row.optString("display_name"), row.optString("about"),
-                    row.optString("avatar_url"), row.optString("gender"), row.optInt("age"))
+                    row.optString("avatar_url"), row.optString("gender"), row.optInt("age"), row.optBoolean("gender_verified"), row.optBoolean("location_verified"))
             }
         }
     }
