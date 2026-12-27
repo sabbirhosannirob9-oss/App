@@ -614,7 +614,7 @@ private fun ActiveScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Discover", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("$signalState • Find people online", color = muted, fontSize = 11.sp)
+                    Text("Discover people who are online", color = muted, fontSize = 11.sp)
                 }
                 Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp))
                     .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
