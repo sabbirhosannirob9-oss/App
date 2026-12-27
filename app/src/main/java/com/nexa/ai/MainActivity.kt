@@ -1045,12 +1045,10 @@ private fun ConnectionsScreen(
             Spacer(Modifier.height(12.dp))
         }
         if (contacts.isEmpty()) EmptyState("No connections yet", "When you connect with someone, their profile will stay in this list on this device.", Icons.Default.PeopleAlt, fg, muted)
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            items(contacts, key = { it.id }) { contact ->
+        else contacts.forEach { contact ->
                 ContactRow(contact, fg, muted, panel, onOpen) {
                     onRemove(contact)
                 }
-            }
         }
     }
 }
@@ -1073,8 +1071,8 @@ private fun InboxScreen(
         Spacer(Modifier.height(12.dp))
         if (contacts.isEmpty()) EmptyState("Your inbox is waiting", "People you connect with will appear here. Their names remain on this phone; message history expires from the server after 12 hours.", Icons.Default.ChatBubbleOutline, fg, muted)
         else if (filteredContacts.isEmpty()) EmptyState("No matches", "Try another name or message keyword.", Icons.Default.Search, fg, muted)
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            items(filteredContacts, key = { it.id }) { contact ->
+        else {
+            filteredContacts.forEach { contact ->
                 val conversation = messages[contact.id].orEmpty()
                 val lastMessage = conversation.lastOrNull()
                 val unreadCount = conversation.count { !it.mine && it.status != "read" }
