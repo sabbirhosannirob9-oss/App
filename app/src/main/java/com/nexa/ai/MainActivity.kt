@@ -644,6 +644,23 @@ private fun compressVerificationEvidence(context: Context, uri: Uri): ByteArray 
 }
 
 @Composable
+private fun NetworkPhoto(url: String, modifier: Modifier, contentDescription: String? = null) {
+    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(url) {
+        bitmap = if (url.isBlank()) null else withContext(Dispatchers.IO) {
+            runCatching { URL(url).openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }.getInputStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
+        }
+    }
+    if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription, modifier = modifier, contentScale = ContentScale.Crop)
+}
+@Composable
+private fun CountryFlag(countryCode: String, size: Dp = 22.dp) {
+    val code = countryCode.lowercase(Locale.ROOT)
+    if (code.matches(Regex("[a-z]{2}"))) {
+        NetworkPhoto("https://flagcdn.com/w80/$code.png", Modifier.size(size).clip(RoundedCornerShape(4.dp)), "Country flag")
+    }
+}
+@Composable
 private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = null, gender: String = "") {
     val female = gender.equals("Woman", true)
     val male = gender.equals("Man", true)
@@ -651,14 +668,16 @@ private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = nul
     val accent = if (female) Color(0xFFFF91C8) else if (male) Color(0xFF70D8FF) else Aqua
     Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(base, accent))),
         contentAlignment = Alignment.Center) {
-        Icon(Icons.Default.Person, contentDescription = if (female) "Female avatar" else if (male) "Male avatar" else "Profile avatar",
-            tint = Color.White, modifier = Modifier.size(size * 0.62f))
-        if (female || male) {
-            Box(Modifier.align(Alignment.BottomEnd).size(size * 0.38f).clip(CircleShape)
-                .background(Color(0xFF080D17)).padding(1.dp), contentAlignment = Alignment.Center) {
-                Text(if (female) "♀" else "♂", color = accent, fontSize = (size.value * 0.23f).sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            }
+        if (localUri != null) {
+            var localBitmap by remember(localUri) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(localUri) { localBitmap = withContext(Dispatchers.IO) { runCatching { localUri.let { uri -> android.graphics.BitmapFactory.decodeStream(androidx.compose.ui.platform.LocalContext.current.contentResolver.openInputStream(uri)) } }.getOrNull() } }
+            if (localBitmap != null) Image(localBitmap!!.asImageBitmap(), "Selected avatar", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+        } else if (url.isNotBlank()) {
+            NetworkPhoto(url, Modifier.fillMaxSize().clip(CircleShape), "Profile avatar")
+        } else {
+            Icon(Icons.Default.Person, contentDescription = if (female) "Female avatar" else if (male) "Male avatar" else "Profile avatar",
+                tint = Color.White, modifier = Modifier.size(size * 0.62f))
         }
     }
 }
@@ -865,26 +884,27 @@ private fun ActiveScreen(
                 Icons.Default.FilterAltOff, fg, muted)
         }
         items(filteredUsers, key = { it.id }) { user ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(13.dp),
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                AvatarView("", user.name, 54.dp, gender = user.gender)
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                AvatarView(user.avatarUrl, user.name, 62.dp, gender = user.gender)
+                Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(user.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                        Text(user.name, color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                         Spacer(Modifier.width(7.dp))
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (user.presence == "online") Color(0xFF39D98A) else Color(0xFFE7B85C)))
-                        Text(if (user.presence == "online") "Active" else "Away", color = if (user.presence == "online") Color(0xFF39D98A) else Color(0xFFE7B85C), fontSize = 10.sp)
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF39D98A)))
+                        Text("Online", color = Color(0xFF39D98A), fontSize = 10.sp)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(listOf(user.gender.takeIf { it.isNotBlank() }, user.age.takeIf { it > 0 }?.let { "$it years" }).filterNotNull().joinToString(" • "),
+                    Text(listOf(user.gender.takeIf { it.isNotBlank() }, user.age.takeIf { it > 0 }?.let { "$it years" }).filterNotNull().joinToString(" · "),
                         color = muted, fontSize = 11.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (user.countryCode.isNotBlank()) CountryFlag(user.countryCode, 20.dp)
+                        Text(user.countryName.ifBlank { "Location not verified" }, color = muted, fontSize = 10.sp, maxLines = 1)
+                    }
                     val verificationLabels = listOfNotNull(
                         "Gender verified".takeIf { user.genderVerified },
                         "Location verified".takeIf { user.locationVerified }
                     )
-                    if (verificationLabels.isNotEmpty()) {
-                        Text(verificationLabels.joinToString(" · "), color = Aqua, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    if (verificationLabels.isNotEmpty()) Text(verificationLabels.joinToString(" · "), color = Aqua, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(onClick = { onConnect(user) }, shape = RoundedCornerShape(13.dp),
                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) { Text("Connect", fontSize = 11.sp) }
