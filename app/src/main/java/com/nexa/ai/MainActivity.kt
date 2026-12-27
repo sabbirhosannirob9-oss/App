@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1005,6 +1006,7 @@ private fun ProfileSetupScreen(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ActiveScreen(
     name: String, online: Boolean, fg: Color, muted: Color, panel: Color,
     padding: PaddingValues, users: List<Contact>, signalState: String,
