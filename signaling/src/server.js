@@ -15,7 +15,7 @@ const ROOM_RE = /^[A-Z0-9]{6,10}$/;
 const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
-  "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "typing", "call-state", "offer", "answer", "ice", "bye"
+  "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing", "call-state", "offer", "answer", "ice", "bye"
 ]);
 
 const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
@@ -48,10 +48,30 @@ async function persistChatMessage(senderId, recipientId, payload) {
   return rows[0];
 }
 
+async function updateChatMessageStatus(messageId, status) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("CHAT_STORAGE_NOT_CONFIGURED");
+  const response = await fetch(SUPABASE_URL + "/rest/v1/chat_messages?id=eq." + encodeURIComponent(messageId), {
+    method: "PATCH",
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({ status })
+  });
+  if (!response.ok) throw new Error("CHAT_STATUS_FAILED_" + response.status);
+}
+async function markChatRead(userId, peerId) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("CHAT_STORAGE_NOT_CONFIGURED");
+  const query = new URLSearchParams({ sender_id: "eq." + peerId, recipient_id: "eq." + userId, status: "neq.read" });
+  const response = await fetch(SUPABASE_URL + "/rest/v1/chat_messages?" + query, {
+    method: "PATCH",
+    headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({ status: "read" })
+  });
+  if (!response.ok) throw new Error("CHAT_READ_FAILED_" + response.status);
+  return response.json();
+}
 async function loadChatHistory(userId, peerId) {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error("CHAT_STORAGE_NOT_CONFIGURED");
   const query = new URLSearchParams({
-    select: "id,sender_id,recipient_id,payload,created_at,expires_at",
+    select: "id,sender_id,recipient_id,payload,created_at,expires_at,status",
     or: "and(sender_id.eq." + userId + ",recipient_id.eq." + peerId + "),and(sender_id.eq." + peerId + ",recipient_id.eq." + userId + ")",
     expires_at: "gt." + new Date().toISOString(), order: "created_at.asc", limit: "300"
   });
@@ -241,7 +261,9 @@ async function handlePeerMessage(ws, data) {
     if (!connections.get(ws.userId)?.has(peerId)) return send(ws, { type: "error", code: "NOT_CONNECTED" });
     try {
       const messages = await loadChatHistory(ws.userId, peerId);
-      send(ws, { type: "chat-history", with: peerId, messages });
+      const readRows = await markChatRead(ws.userId, peerId);
+      if (readRows.length) sendUser(peerId, { type: "chat-read", ids: readRows.map(row => row.id), by: ws.userId });
+      send(ws, { type: "chat-history", with: peerId, messages: messages.map(row => ({ ...row, status: row.status || "sent" })) });
     } catch (error) {
       console.error("Chat history load failed:", error.message);
       send(ws, { type: "error", code: error.message.startsWith("CHAT_STORAGE_NOT_CONFIGURED") ? "CHAT_STORAGE_NOT_CONFIGURED" : "CHAT_HISTORY_FAILED" });
@@ -259,13 +281,34 @@ async function handlePeerMessage(ws, data) {
     if (!text.trim() && !attachment) return send(ws, { type: "error", code: "EMPTY_MESSAGE" });
     try {
       const row = await persistChatMessage(ws.userId, to, payload);
-      const event = { type: "chat", id: row.id, from: ws.userId, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at };
-      sendUser(to, event);
-      send(ws, { type: "chat-sent", id: row.id, to, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at });
+      const event = { type: "chat", id: row.id, from: ws.userId, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at, status: "sent" };
+      const recipient = onlineUsers.get(to);
+      if (recipient) {
+        await updateChatMessageStatus(row.id, "delivered");
+        event.status = "delivered";
+        send(recipient.ws, event);
+        send(ws, { type: "chat-delivered", id: row.id, to });
+      } else {
+        void pushUser(to, { kind: "message", title: "New message", body: "Message from " + self.profile.name });
+      }
+      send(ws, { type: "chat-sent", id: row.id, to, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at, status: event.status });
       void pushUser(to, { kind: "message", title: "New message", body: "Message from " + self.profile.name });
     } catch (error) {
       console.error("Chat persistence failed:", error.message);
       send(ws, { type: "error", code: error.message.startsWith("CHAT_STORAGE_NOT_CONFIGURED") ? "CHAT_STORAGE_NOT_CONFIGURED" : "CHAT_SEND_FAILED" });
+    }
+    return;
+  }
+  if (data.type === "chat-read") {
+    const peerId = String(data.to || "");
+    if (!connections.get(ws.userId)?.has(peerId)) return send(ws, { type: "error", code: "NOT_CONNECTED" });
+    try {
+      const rows = await markChatRead(ws.userId, peerId);
+      if (rows.length) sendUser(peerId, { type: "chat-read", ids: rows.map(row => row.id), by: ws.userId });
+      send(ws, { type: "chat-read-ack", with: peerId, count: rows.length });
+    } catch (error) {
+      console.error("Chat read receipt failed:", error.message);
+      send(ws, { type: "error", code: "CHAT_READ_FAILED" });
     }
     return;
   }
