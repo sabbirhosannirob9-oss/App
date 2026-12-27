@@ -25,15 +25,30 @@ test("two peers join a room and exchange ephemeral offer/answer/ICE", async () =
     const b = new WebSocket(`ws://127.0.0.1:${port}/signal`);
     sockets.push(a, b);
     await Promise.all([once(a, "open"), once(b, "open")]);
-    const next = ws => new Promise((resolve, reject) => {
-      ws.once("message", data => resolve(JSON.parse(data.toString())));
+    const next = (ws, type) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        ws.off("message", handler);
+        reject(new Error("Timed out waiting for " + type));
+      }, 5000);
+      const handler = data => {
+        const event = JSON.parse(data.toString());
+        if (event.type !== type) return;
+        clearTimeout(timer);
+        ws.off("message", handler);
+        resolve(event);
+      };
+      ws.on("message", handler);
       ws.once("error", reject);
     });
+    const joinedA = next(a, "joined");
     a.send(JSON.stringify({ type: "join", room: "AB1234" }));
-    assert.deepEqual(await next(a), { type: "joined", peers: 0 });
+    assert.deepEqual(await joinedA, { type: "joined", peers: 0 });
+    // Subscribe to BOTH events before sending: peer-joined can arrive immediately.
+    const joinedB = next(b, "joined");
+    const peerJoined = next(a, "peer-joined");
     b.send(JSON.stringify({ type: "join", room: "AB1234" }));
-    assert.deepEqual(await next(b), { type: "joined", peers: 1 });
-    assert.deepEqual(await next(a), { type: "peer-joined" });
+    assert.deepEqual(await joinedB, { type: "joined", peers: 1 });
+    assert.deepEqual(await peerJoined, { type: "peer-joined" });
     const offer = { sdp: "temporary-test-offer" };
     a.send(JSON.stringify({ type: "offer", payload: offer }));
     assert.deepEqual(await next(b), { type: "offer", payload: offer });
@@ -81,6 +96,8 @@ test("ephemeral profiles can request, accept, and relay chat without persistence
     a.send(JSON.stringify({ type: "register", profile: { id: "user-alpha-0001", name: "Alpha" } }));
     b.send(JSON.stringify({ type: "register", profile: { id: "user-bravo-0002", name: "Bravo" } }));
     await Promise.all([registeredA, registeredB]);
+    // The server applies a 20ms per-socket message rate limit.
+    await delay(30);
     const tokenSaved = waitFor(a, "push-token-saved");
     a.send(JSON.stringify({ type: "push-token", token: "f".repeat(160) }));
     await tokenSaved;
