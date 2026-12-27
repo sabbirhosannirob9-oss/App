@@ -9,7 +9,7 @@ const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const LIBRETRANSLATE_URL = String(process.env.LIBRETRANSLATE_URL || "https://translate.astian.org/translate").replace(/\/$/, "");
+const LIBRETRANSLATE_URL = String(process.env.LIBRETRANSLATE_URL || "https://translate.argosopentech.com/translate").replace(/\/$/, "");
 const LIBRETRANSLATE_API_KEY = process.env.LIBRETRANSLATE_API_KEY || "";
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
