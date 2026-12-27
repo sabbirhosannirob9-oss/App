@@ -61,6 +61,11 @@ class SignalingClient(
 
     fun send(value: JSONObject): Boolean = socket?.send(value.toString()) == true
 
+    fun registerPushToken(token: String) {
+        if (token.isBlank()) return
+        send(JSONObject().put("type", "push-token").put("token", token))
+    }
+
     fun syncConnections(userIds: List<String>) {
         val array = org.json.JSONArray()
         userIds.forEach { array.put(it) }
