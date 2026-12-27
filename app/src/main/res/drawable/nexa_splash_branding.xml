@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp" android:height="800dp"
+    android:viewportWidth="360" android:viewportHeight="800">
+    <path android:fillColor="#1A6B39FF" android:pathData="M180,280m-118,0a118,118 0,1 0,236 0a118,118 0,1 0,-236 0"/>
+    <path android:fillColor="#227B35FF" android:pathData="M180,280m-91,0a91,91 0,1 0,182 0a91,91 0,1 0,-182 0"/>
+    <path android:fillColor="#332B145F" android:pathData="M180,280m-70,0a70,70 0,1 0,140 0a70,70 0,1 0,-140 0"/>
+    <path android:fillColor="#7C2BFF" android:pathData="M180,209C219,209 251,241 251,280S219,351 180,351 109,319 109,280 141,209 180,209z"/>
+    <path android:fillColor="#09051E" android:pathData="M180,218C214,218 242,246 242,280S214,342 180,342 118,314 118,280 146,218 180,218z"/>
+    <path android:fillColor="#C65BFF" android:pathData="M145,247h13v66h-13zM158,247l48,51v-19l-48,-51z"/>
+    <path android:fillColor="#E7D8FF" android:pathData="M201,235h22a7,7 0,0 1,7 7v18a7,7 0,0 1,-7 7h-10l-12,9v-9a7,7 0,0 1,-7 -7v-18a7,7 0,0 1,7 -7z"/>
+    <path android:fillColor="#4D1A9B" android:pathData="M207,246h4v4h-4zM216,246h4v4h-4z"/>
+    <path android:fillColor="#F2E9FF" android:pathData="M103,392h154v54h-154z"/>
+    <path android:fillColor="#160B35" android:pathData="M116,403h7v32h-7zM123,403h7v7h-7zM130,410h7v7h-7zM137,417h7v7h-7zM144,424h7v11h-7z"/>
+    <path android:fillColor="#160B35" android:pathData="M158,403h29v7h-22v7h19v7h-19v4h23v7h-30z"/>
+    <path android:fillColor="#160B35" android:pathData="M195,403h9l10,12 10,-12h9l-14,16 14,16h-9l-10,-12 -10,12h-9l14,-16z"/>
+    <path android:fillColor="#160B35" android:pathData="M237,435l12,-32h9l12,32h-9l-3,-7h-11l-3,7zM249,421h7l-3.5,-9z"/>
+    <path android:fillColor="#BCA8E8" android:pathData="M132,474h96v2h-96z"/>
+    <path android:fillColor="#8D75C4" android:pathData="M157,492h46v3h-46zM166,501h28v3h-28z"/>
+    <path android:fillColor="#6C55A5" android:pathData="M174,548h12v3h-12zM180,542a4,4 0,1 0,0.1 0z"/>
+</vector>
