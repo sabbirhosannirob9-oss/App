@@ -106,6 +106,7 @@ private fun NexaConnectApp() {
             if (onboardingStep < 3) IntroScreen(
                 page = onboardingStep,
                 onContinue = { onboardingStep = (onboardingStep + 1).coerceAtMost(3) },
+                onSkip = { onboardingStep = 3 },
                 fg = fg, muted = secondary, dark = dark
             ) else ProfileSetupScreen(
                 fg = fg, muted = secondary, panel = panel,
@@ -182,7 +183,7 @@ private fun NexaConnectApp() {
 }
 
 @Composable
-private fun IntroScreen(page: Int, onContinue: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
+private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
     val titles = listOf("Nexa Connect", "Chat Freely", "Call Anyone")
     val subtitles = listOf(
         "Meet new people, make real connections in a secure and private way.",
@@ -227,7 +228,7 @@ private fun IntroScreen(page: Int, onContinue: () -> Unit, fg: Color, muted: Col
             Icon(Icons.Default.ArrowForward, null)
         }
         if (page < 2) {
-            TextButton(onClick = { onContinue(); onContinue() }, modifier = Modifier.align(Alignment.TopEnd)) {
+            TextButton(onClick = onSkip, modifier = Modifier.align(Alignment.TopEnd)) {
                 Text("Skip", color = Color(0xFFB9A9D8))
             }
         }
