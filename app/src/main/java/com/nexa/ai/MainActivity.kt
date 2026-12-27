@@ -221,8 +221,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             val countryName = country?.countryName.orEmpty()
                             if (countryCode.isNotBlank()) {
                                 LocalProfile.saveCountry(context, countryCode, countryName)
-                                NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge,
-                                    profileAvatar, online, countryCode, countryName)
+                                if (LocalProfile.isReady(context)) {
+                                    NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge,
+                                        profileAvatar, online, countryCode, countryName)
+                                }
                             }
                             val evidence = JSONObject()
                                 .put("country_code", countryCode)
@@ -494,7 +496,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     Thread {
                         val result = runCatching {
                             val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
-                            NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl)
+                            NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl, true, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                             LocalProfile.save(context, name, about, gender, age, avatarUrl)
                             avatarUrl
                         }
@@ -828,7 +830,7 @@ private fun ProfileSetupScreen(
             picker.datePicker.maxDate = System.currentTimeMillis()
             picker.show()
         }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.CalendarMonth, null)
+            Icon(Icons.Default.DateRange, null)
             Text(dateLabel, Modifier.weight(1f), textAlign = TextAlign.Start)
             Icon(Icons.Default.ExpandMore, null)
         }
