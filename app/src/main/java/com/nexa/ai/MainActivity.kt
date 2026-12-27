@@ -608,18 +608,18 @@ private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = nul
 
 @Composable
 private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
-    val titles = listOf("Nexa Connect", "Chat Freely", "Call Anyone")
+    val titles = listOf("Nexa Connect", "Chat Freely", "Discover People")
     val subtitles = listOf(
         "Meet new people, make real connections in a secure and private way.",
         "Send text, share images and voice messages instantly.",
         "Share private voice messages with your connections."
     )
     val details = listOf(
-        "Connect • Chat • Call",
+        "Discover • Connect • Chat",
         "Text • Images • Voice messages",
         "Voice notes • Private chat"
     )
-    val icons = listOf(Icons.Default.PeopleAlt, Icons.Default.Forum, Icons.Default.Videocam)
+    val icons = listOf(Icons.Default.PeopleAlt, Icons.Default.Forum, Icons.Default.Explore)
     Box(Modifier.fillMaxSize().background(
         Brush.verticalGradient(listOf(Color(0xFF09051B), Color(0xFF10052A), Color(0xFF050713)))
     ).padding(horizontal = 26.dp, vertical = 30.dp)) {
@@ -719,7 +719,7 @@ private fun ProfileSetupScreen(
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
             else Text("Continue to Nexa", fontWeight = FontWeight.Bold)
         }
-        if (ageText.isNotBlank() && ageText.toIntOrNull()?.let { it in 13..99 } != true)
+        if (ageText.isNotBlank() && ageText.toIntOrNull()?.let { it in 18..99 } != true)
             Text("You must be at least 18 years old.", color = Color(0xFFFF9A9A), fontSize = 11.sp)
     }
 }
@@ -815,7 +815,7 @@ private fun ActiveScreen(
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("Private by design", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Text("Only your selected profile details are public to signed-in users. Chats and calls are not stored.",
+                    Text("Only selected profile details are public. Chat messages and media are deleted from the server after 12 hours.",
                         color = muted, fontSize = 10.sp)
                 }
             }
@@ -1135,7 +1135,7 @@ private fun ProfileScreen(
         Spacer(Modifier.height(10.dp))
         Button(onClick = {
             val parsedAge = editAge.toIntOrNull()
-            if (editName.isNotBlank() && parsedAge != null && parsedAge in 13..99)
+            if (editName.isNotBlank() && parsedAge != null && parsedAge in 18..99)
                 onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, avatarUri)
         }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 13..99 } == true,
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
