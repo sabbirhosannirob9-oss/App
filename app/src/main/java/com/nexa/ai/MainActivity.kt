@@ -11,6 +11,9 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
+import java.net.URL
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import android.media.MediaRecorder
 import android.media.MediaPlayer
 import java.io.File
@@ -205,7 +208,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         val users = event.optJSONArray("users") ?: JSONArray()
                         for (i in 0 until users.length()) {
                             val item = users.optJSONObject(i) ?: continue
-                            activeUsers.add(Contact(item.optString("id"), item.optString("name"), item.optString("about"), item.optString("status", "online")))
+                            val id = item.optString("id")
+                            val old = activeUsers.firstOrNull { it.id == id }
+                            activeUsers.add(Contact(id, item.optString("name"), item.optString("about"), item.optString("status", "online"),
+                                old?.avatarUrl.orEmpty(), old?.gender.orEmpty(), old?.age ?: 0))
                         }
                     }
                     "incoming-connect-request" -> {
@@ -581,6 +587,42 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     }
 }
 
+private fun compressAvatar(context: Context, uri: Uri): ByteArray {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalArgumentException("Could not read selected avatar")
+    var sample = 1
+    while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalArgumentException("Could not decode selected avatar")
+    val output = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
+    bitmap.recycle()
+    return output.toByteArray()
+}
+
+@Composable
+private fun AvatarView(url: String, name: String, size: Dp, localUri: Uri? = null) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, url, localUri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = if (localUri != null) {
+                    context.contentResolver.openInputStream(localUri)?.use { it.readBytes() } ?: byteArrayOf()
+                } else if (url.isNotBlank()) URL(url).openStream().use { it.readBytes() } else byteArrayOf()
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+    Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "$name avatar",
+            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(name.take(1).uppercase().ifBlank { "N" }, color = Color.White,
+            fontSize = (size.value * 0.38f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable
 private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, fg: Color, muted: Color, dark: Boolean) {
     val titles = listOf("Nexa Connect", "Chat Freely", "Call Anyone")
@@ -636,49 +678,66 @@ private fun IntroScreen(page: Int, onContinue: () -> Unit, onSkip: () -> Unit, f
 
 @Composable
 private fun ProfileSetupScreen(
-    fg: Color, muted: Color, panel: Color, onBack: () -> Unit, onSave: (String, String) -> Unit
+    fg: Color, muted: Color, panel: Color, saving: Boolean, onBack: () -> Unit,
+    onSave: (String, String, String, Int, Uri?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var about by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Ink).padding(24.dp)) {
+    var gender by remember { mutableStateOf("Prefer not to say") }
+    var ageText by remember { mutableStateOf("18") }
+    var avatarUri by remember { mutableStateOf<Uri?>(null) }
+    var genderExpanded by remember { mutableStateOf(false) }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
+    val genderOptions = listOf("Woman", "Man", "Non-binary", "Prefer not to say")
+    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(24.dp)) {
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(20.dp))
         Text("Create your profile", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("Your account is secured with email or Google sign-in.", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(30.dp))
-        Box(Modifier.size(82.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))),
-            Alignment.Center) {
-            Icon(Icons.Default.Person, null, tint = Ink, modifier = Modifier.size(42.dp))
+        Text("Choose how people see you in Discover.", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AvatarView("", name.ifBlank { "Nexa" }, 76.dp, avatarUri)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("Your avatar", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("A real photo or an image you choose.", color = Muted, fontSize = 11.sp)
+                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Choose photo" else "Change photo") }
+            }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(22.dp))
         Text("Your name *", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(7.dp))
-        OutlinedTextField(value = name, onValueChange = { name = it.take(32) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Enter your display name") },
-            shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                focusedBorderColor = Aqua, unfocusedBorderColor = Panel2,
-                focusedContainerColor = Panel, unfocusedContainerColor = Panel
-            ))
-        Spacer(Modifier.height(17.dp))
-        Text("About (optional)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(7.dp))
-        OutlinedTextField(value = about, onValueChange = { about = it.take(100) },
-            modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 3,
-            placeholder = { Text("A little about you…") },
-            shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                focusedBorderColor = Aqua, unfocusedBorderColor = Panel2,
-                focusedContainerColor = Panel, unfocusedContainerColor = Panel
-            ))
-        Spacer(Modifier.weight(1f))
-        Button(onClick = { if (name.isNotBlank()) onSave(name, about) },
-            enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(
-                containerColor = Aqua, contentColor = Ink)) {
-            Text("Continue to Nexa", fontWeight = FontWeight.Bold)
+        OutlinedTextField(value = name, onValueChange = { name = it.take(32) }, modifier = Modifier.fillMaxWidth(),
+            singleLine = true, placeholder = { Text("Enter your display name") })
+        Spacer(Modifier.height(14.dp))
+        Text("Gender", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Box {
+            OutlinedButton(onClick = { genderExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(gender, Modifier.weight(1f), textAlign = TextAlign.Start)
+                Icon(Icons.Default.ExpandMore, null)
+            }
+            DropdownMenu(expanded = genderExpanded, onDismissRequest = { genderExpanded = false }) {
+                genderOptions.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { gender = option; genderExpanded = false }) }
+            }
         }
+        Spacer(Modifier.height(14.dp))
+        Text("Age", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(value = ageText, onValueChange = { ageText = it.filter(Char::isDigit).take(2) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Your age") })
+        Spacer(Modifier.height(14.dp))
+        Text("About (optional)", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(value = about, onValueChange = { about = it.take(100) },
+            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3, placeholder = { Text("A little about you…") })
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = {
+            val age = ageText.toIntOrNull()
+            if (name.isNotBlank() && age != null && age in 13..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
+        }, enabled = name.isNotBlank() && ageText.toIntOrNull() in 13..99 && !saving,
+            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
+            if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+            else Text("Continue to Nexa", fontWeight = FontWeight.Bold)
+        }
+        if (ageText.isNotBlank() && ageText.toIntOrNull() !in 13..99)
+            Text("Age must be between 13 and 99.", color = Color(0xFFFF9A9A), fontSize = 11.sp)
     }
 }
 
