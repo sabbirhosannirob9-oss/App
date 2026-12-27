@@ -10,6 +10,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+data class PublicProfile(val id: String, val name: String, val about: String, val avatarUrl: String, val gender: String, val age: Int)
+
 data class NexaAuthResult(val success: Boolean, val message: String, val userId: String = "", val accessToken: String = "")
 
 object NexaAuth {
@@ -100,18 +102,55 @@ object NexaAuth {
 
     fun googleAuthorizationUrl() = SUPABASE_URL + "/auth/v1/authorize?provider=google&redirect_to=" + Uri.encode(REDIRECT_URI)
 
-    fun upsertProfile(context: Context, displayName: String, about: String) {
+    fun uploadAvatar(context: Context, jpegBytes: ByteArray): String {
+        val token = accessToken(context)
+        val id = userId(context)
+        if (token.isBlank() || id.isBlank()) throw IOException("Sign in before uploading an avatar")
+        val path = "$id/avatar.jpg"
+        val req = Request.Builder().url("$SUPABASE_URL/storage/v1/object/nexa-avatars/$path")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "image/jpeg").addHeader("x-upsert", "true")
+            .put(jpegBytes.toRequestBody("image/jpeg".toMediaType())).build()
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Avatar upload failed (" + response.code + ")")
+        }
+        return "$SUPABASE_URL/storage/v1/object/public/nexa-avatars/$path"
+    }
+
+    fun upsertProfile(context: Context, displayName: String, about: String, gender: String, age: Int, avatarUrl: String) {
         val token = accessToken(context)
         val id = userId(context)
         if (token.isBlank() || id.isBlank()) return
         val row = org.json.JSONArray().put(JSONObject().put("id", id)
-            .put("display_name", displayName.take(32)).put("about", about.take(100)))
-        val request = Request.Builder().url(SUPABASE_URL + "/rest/v1/profiles?on_conflict=id")
+            .put("display_name", displayName.take(32)).put("about", about.take(100))
+            .put("gender", gender).put("age", age).put("avatar_url", avatarUrl)
+            .put("is_discoverable", true))
+        val req = Request.Builder().url(SUPABASE_URL + "/rest/v1/profiles?on_conflict=id")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer " + token)
             .addHeader("Content-Type", "application/json").addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
             .post(row.toString().toRequestBody(jsonType)).build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(req).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Profile sync failed (" + response.code + ")")
+        }
+    }
+
+    fun discoverProfiles(context: Context, ids: List<String>): List<PublicProfile> {
+        val token = accessToken(context)
+        if (token.isBlank() || ids.isEmpty()) return emptyList()
+        val safeIds = ids.filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }.distinct()
+        if (safeIds.isEmpty()) return emptyList()
+        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&select=id,display_name,about,avatar_url,gender,age"
+        val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profiles?$query")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Could not load Discover profiles (" + response.code + ")")
+            val rows = JSONArray(raw)
+            return (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                PublicProfile(row.optString("id"), row.optString("display_name"), row.optString("about"),
+                    row.optString("avatar_url"), row.optString("gender"), row.optInt("age"))
+            }
         }
     }
 
