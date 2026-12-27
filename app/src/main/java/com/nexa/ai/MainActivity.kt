@@ -192,10 +192,22 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     if (finished) return
                     finished = true
                     runCatching { manager.removeUpdates(this) }
+                    // Android 9+ exposes mock-provider metadata. This is a useful
+                    // fraud signal, not a cryptographic guarantee against spoofing.
+                    if (location.isFromMockProvider) {
+                        verificationMessage = "Mock location detected. Disable mock-location apps and try again."
+                        return
+                    }
+                    if (!location.hasAccuracy() || location.accuracy > 2000f ||
+                        System.currentTimeMillis() - location.time !in 0..120000L) {
+                        verificationMessage = "Location is too inaccurate or outdated. Try again outdoors."
+                        return
+                    }
                     val evidence = JSONObject()
                         .put("latitude_approx", kotlin.math.round(location.latitude * 100.0) / 100.0)
                         .put("longitude_approx", kotlin.math.round(location.longitude * 100.0) / 100.0)
                         .put("accuracy_meters", location.accuracy.toInt())
+                        .put("mock_provider_detected", false)
                         .put("captured_at", location.time)
                     Thread {
                         val result = runCatching {
