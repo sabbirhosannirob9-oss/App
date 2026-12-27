@@ -236,7 +236,9 @@ private fun NexaConnectApp() {
                     "chat" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: return@post
-                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(ChatMessage(payload.optString("text"), false))\n                        val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"\n                        if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, payload.optString("text"))
+                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(ChatMessage(payload.optString("text"), false))
+                        val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"
+                        if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, payload.optString("text"))
                     }
                     "connect-request-declined" -> signalState = "Connection request declined"
                     "peer-offline" -> signalState = "That person is offline"
@@ -922,7 +924,8 @@ private fun ProfileScreen(
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
     onSave: (String, String) -> Unit, padding: PaddingValues
 ) {
-    val context = LocalContext.current\n    var editName by remember(name) { mutableStateOf(name) }
+    val context = LocalContext.current
+    var editName by remember(name) { mutableStateOf(name) }
     var editAbout by remember(about) { mutableStateOf(about) }
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
