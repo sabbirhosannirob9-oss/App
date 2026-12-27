@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.Ringtone
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -24,6 +27,8 @@ object NexaAlerts {
     private const val LEGACY_CALL_URI = "call_uri"
     private const val RINGBACK_URI = "ringback_uri"
     private var ringtone: Ringtone? = null
+    private var callPlayer: MediaPlayer? = null
+    private val rampHandler = Handler(Looper.getMainLooper())
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun resourceUri(context: Context, resourceId: Int): Uri =
@@ -131,26 +136,57 @@ object NexaAlerts {
         }
     }
 
-    fun startCallTone(context: Context, video: Boolean = false) {
+    private fun playSoftLoop(context: Context, uri: Uri) {
         stopCallTone()
         if (!enabled(context)) return
-        val uri = if (video) videoCallUri(context) else voiceCallUri(context)
-        ringtone = RingtoneManager.getRingtone(context.applicationContext, uri)?.also {
-            if (Build.VERSION.SDK_INT >= 28) it.isLooping = true
-            it.play()
+        runCatching {
+            val player = MediaPlayer()
+            callPlayer = player
+            player.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            player.setDataSource(context.applicationContext, uri)
+            player.isLooping = true
+            player.setVolume(0f, 0f)
+            player.setOnPreparedListener { ready ->
+                if (callPlayer !== ready) { ready.release(); return@setOnPreparedListener }
+                ready.start()
+                rampVolume(ready, 0.02f)
+            }
+            player.setOnErrorListener { failed, _, _ ->
+                if (callPlayer === failed) callPlayer = null
+                failed.release()
+                true
+            }
+            player.prepareAsync()
         }
+    }
+
+    private fun rampVolume(player: MediaPlayer, volume: Float) {
+        rampHandler.postDelayed({
+            if (callPlayer === player && runCatching { player.isPlaying }.getOrDefault(false)) {
+                val next = (volume + 0.025f).coerceAtMost(0.22f)
+                runCatching { player.setVolume(next, next) }
+                if (next < 0.22f) rampVolume(player, next)
+            }
+        }, 260L)
+    }
+
+    fun startCallTone(context: Context, video: Boolean = false) {
+        playSoftLoop(context, if (video) videoCallUri(context) else voiceCallUri(context))
     }
 
     fun startRingbackTone(context: Context) {
-        stopCallTone()
-        if (!enabled(context)) return
-        ringtone = RingtoneManager.getRingtone(context.applicationContext, ringbackUri(context))?.also {
-            if (Build.VERSION.SDK_INT >= 28) it.isLooping = true
-            it.play()
-        }
+        playSoftLoop(context, ringbackUri(context))
     }
 
-    fun stopCallTone() { runCatching { ringtone?.stop() }; ringtone = null }
+    fun stopCallTone() {
+        runCatching { ringtone?.stop() }
+        ringtone = null
+        rampHandler.removeCallbacksAndMessages(null)
+        runCatching { callPlayer?.stop(); callPlayer?.release() }
+        callPlayer = null
+    }
 
     fun preview(context: Context, uri: Uri?) {
         val selected = uri ?: messageUri(context)
