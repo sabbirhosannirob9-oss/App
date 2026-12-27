@@ -50,5 +50,39 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("org.tensorflow:tensorflow-lite:2.17.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+// Download the pinned, Apache-2.0 Qualcomm MobileFaceNet model at build time.
+// The model stays inside the APK and all inference runs on the device.
+val prepareMobileFaceNet by tasks.registering {
+    val assetsDir = layout.projectDirectory.dir("src/main/assets")
+    val recognizer = assetsDir.file("face_recognizer.tflite")
+    outputs.file(recognizer)
+    doLast {
+        val dir = assetsDir.asFile
+        dir.mkdirs()
+        val modelFile = recognizer.asFile
+        if (!modelFile.exists()) {
+            val zipFile = layout.buildDirectory.file("downloads/mobilefacenet.zip").get().asFile
+            zipFile.parentFile.mkdirs()
+            val url = java.net.URL("https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.70.0/mobile_facenet-tflite-float.zip")
+            url.openStream().use { input -> zipFile.outputStream().use { input.copyTo(it) } }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(zipFile.readBytes()).joinToString("") { "%02x".format(it) }
+            check(digest == "110a1469df475c818a2b7f7744676f42160e0925367cb3b1a162460e37f2b0e7") { "MobileFaceNet archive checksum mismatch: $digest" }
+            java.util.zip.ZipInputStream(zipFile.inputStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.name.endsWith("/face_recognizer.tflite")) {
+                        modelFile.outputStream().use { zip.copyTo(it) }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            check(modelFile.exists() && modelFile.length() == 3988392L) { "MobileFaceNet recognizer model missing or invalid" }
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(prepareMobileFaceNet) }
