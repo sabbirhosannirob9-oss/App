@@ -345,8 +345,14 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 } },
                 onFileReceived = { name, mime, bytes -> mainHandler.post {
                     liveMessages.getOrPut(peer.id) { mutableStateListOf() }
-                        .add(ChatMessage(name, false, if (mime.startsWith("image/")) bytes else null))
-                    if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name, if (mime.startsWith("image/")) "Photo" else "New attachment")
+                        .add(ChatMessage(
+                            if (mime.startsWith("audio/")) "Voice message" else name,
+                            false,
+                            if (mime.startsWith("image/")) bytes else null,
+                            if (mime.startsWith("audio/")) bytes else null
+                        ))
+                    if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name,
+                        if (mime.startsWith("audio/")) "Voice message" else if (mime.startsWith("image/")) "Photo" else "Attachment")
                 } },
                 dataOnly = true
             )
@@ -886,9 +892,7 @@ private fun ContactRow(
 ) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel)
         .clickable { onOpen(contact) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(46.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
-            Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        }
+        AvatarView(contact.avatarUrl, contact.name, 46.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(contact.about.ifBlank { "Connected contact" }, color = muted, fontSize = 10.sp, maxLines = 1)
