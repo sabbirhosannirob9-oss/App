@@ -340,7 +340,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             ChatMessage(body, false,
                                 if (mime.startsWith("image/")) bytes else null,
                                 if (mime.startsWith("audio/")) bytes else null,
-                                messageId = event.optString("id"), mimeType = mime, status = event.optString("status", "delivered"))
+                                messageId = event.optString("id"), mimeType = mime, status = if (selectedContact?.id == from) "read" else event.optString("status", "delivered"))
                         )
                         if (selectedContact?.id == from) signalingRef[0]?.markChatRead(from)
                         val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"
