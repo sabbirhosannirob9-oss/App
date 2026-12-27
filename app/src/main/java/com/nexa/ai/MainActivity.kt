@@ -204,12 +204,13 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             .addOnSuccessListener { token -> signalingRef[0]?.registerPushToken(token) }
                     }
                     "presence-list" -> {
+                        val existingProfiles = activeUsers.associateBy { it.id }
                         activeUsers.clear()
                         val users = event.optJSONArray("users") ?: JSONArray()
                         for (i in 0 until users.length()) {
                             val item = users.optJSONObject(i) ?: continue
                             val id = item.optString("id")
-                            val old = activeUsers.firstOrNull { it.id == id }
+                            val old = existingProfiles[id]
                             activeUsers.add(Contact(id, item.optString("name"), item.optString("about"), item.optString("status", "online"),
                                 old?.avatarUrl.orEmpty(), old?.gender.orEmpty(), old?.age ?: 0))
                         }
@@ -731,7 +732,7 @@ private fun ProfileSetupScreen(
         Button(onClick = {
             val age = ageText.toIntOrNull()
             if (name.isNotBlank() && age != null && age in 13..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
-        }, enabled = name.isNotBlank() && ageText.toIntOrNull() in 13..99 && !saving,
+        }, enabled = name.isNotBlank() && ageText.toIntOrNull()?.let { it in 13..99 } == true && !saving,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
             else Text("Continue to Nexa", fontWeight = FontWeight.Bold)
@@ -1127,7 +1128,7 @@ private fun ProfileScreen(
             val parsedAge = editAge.toIntOrNull()
             if (editName.isNotBlank() && parsedAge != null && parsedAge in 13..99)
                 onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, avatarUri)
-        }, enabled = editName.isNotBlank() && editAge.toIntOrNull() in 13..99,
+        }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 13..99 } == true,
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
