@@ -11,6 +11,7 @@ test("two peers join a room and exchange ephemeral offer/answer/ICE", async () =
     env: { ...process.env, PORT: String(port) },
     stdio: "ignore"
   });
+  const sockets = [];
   try {
     let ready = false;
     for (let i = 0; i < 40 && !ready; i++) {
@@ -22,6 +23,7 @@ test("two peers join a room and exchange ephemeral offer/answer/ICE", async () =
     assert.equal(ready, true, "server did not start");
     const a = new WebSocket(`ws://127.0.0.1:${port}/signal`);
     const b = new WebSocket(`ws://127.0.0.1:${port}/signal`);
+    sockets.push(a, b);
     await Promise.all([once(a, "open"), once(b, "open")]);
     const next = ws => new Promise((resolve, reject) => {
       ws.once("message", data => resolve(JSON.parse(data.toString())));
@@ -35,8 +37,8 @@ test("two peers join a room and exchange ephemeral offer/answer/ICE", async () =
     const offer = { sdp: "temporary-test-offer" };
     a.send(JSON.stringify({ type: "offer", payload: offer }));
     assert.deepEqual(await next(b), { type: "offer", payload: offer });
-    a.close(); b.close();
   } finally {
+    sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
   }
 });
@@ -62,6 +64,7 @@ test("ephemeral profiles can request, accept, and relay chat without persistence
     };
     ws.on("message", handler);
   });
+  const sockets = [];
   try {
     let ready = false;
     for (let i = 0; i < 40 && !ready; i++) {
@@ -71,6 +74,7 @@ test("ephemeral profiles can request, accept, and relay chat without persistence
     assert.equal(ready, true);
     const a = new WebSocket(`ws://127.0.0.1:${port}/signal`);
     const b = new WebSocket(`ws://127.0.0.1:${port}/signal`);
+    sockets.push(a, b);
     await Promise.all([once(a, "open"), once(b, "open")]);
     const registeredA = waitFor(a, "registered");
     const registeredB = waitFor(b, "registered");
@@ -90,8 +94,8 @@ test("ephemeral profiles can request, accept, and relay chat without persistence
     await delay(30);
     a.send(JSON.stringify({ type: "chat", to: "user-bravo-0002", payload: { text: "hello" } }));
     assert.deepEqual(await chat, { type: "chat", from: "user-alpha-0001", payload: { text: "hello" } });
-    a.close(); b.close();
   } finally {
+    sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
   }
 });
