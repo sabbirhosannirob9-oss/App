@@ -64,8 +64,7 @@ object NexaAuth {
         val data = request("/auth/v1/signup", "POST", JSONObject().put("email", email.trim()).put("password", password))
         val result = saveSession(context, data)
         if (result.success) return result
-        val user = data.optJSONObject("user")
-        return NexaAuthResult(user != null, result.message, user?.optString("id").orEmpty())
+        return NexaAuthResult(false, "Account created. Check your email to confirm, then sign in.")
     }
 
     fun signIn(context: Context, email: String, password: String) =
@@ -100,6 +99,21 @@ object NexaAuth {
     }
 
     fun googleAuthorizationUrl() = SUPABASE_URL + "/auth/v1/authorize?provider=google&redirect_to=" + Uri.encode(REDIRECT_URI)
+
+    fun upsertProfile(context: Context, displayName: String, about: String) {
+        val token = accessToken(context)
+        val id = userId(context)
+        if (token.isBlank() || id.isBlank()) return
+        val row = org.json.JSONArray().put(JSONObject().put("id", id)
+            .put("display_name", displayName.take(32)).put("about", about.take(100)))
+        val request = Request.Builder().url(SUPABASE_URL + "/rest/v1/profiles?on_conflict=id")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer " + token)
+            .addHeader("Content-Type", "application/json").addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
+            .post(row.toString().toRequestBody(jsonType)).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Profile sync failed (" + response.code + ")")
+        }
+    }
 
     fun signOut(context: Context) {
         val token = accessToken(context)
