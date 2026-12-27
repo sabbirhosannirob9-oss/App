@@ -747,6 +747,7 @@ private fun ProfileSetupScreen(
     var ageText by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
     val genderOptions = listOf("Woman", "Man", "Non-binary", "Prefer not to say")
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(24.dp)) {
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
@@ -755,11 +756,12 @@ private fun ProfileSetupScreen(
         Text("Choose how people see you in Discover.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarView("", name.ifBlank { "Nexa" }, 76.dp, gender = gender)
+            AvatarView("", name.ifBlank { "Nexa" }, 76.dp, localUri = avatarUri, gender = gender)
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("Your avatar", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("Your avatar is generated automatically from your selected gender.", color = Muted, fontSize = 11.sp)
+                Text("Choose a photo or use your profile initials.", color = Muted, fontSize = 11.sp)
+                TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(if (avatarUri == null) "Choose avatar" else "Change avatar") }
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -788,7 +790,7 @@ private fun ProfileSetupScreen(
         Spacer(Modifier.height(24.dp))
         Button(onClick = {
             val age = ageText.toIntOrNull()
-            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, null)
+            if (name.isNotBlank() && age != null && age in 18..99) onSave(name.trim(), about.trim(), gender, age, avatarUri)
         }, enabled = name.isNotBlank() && ageText.toIntOrNull()?.let { it in 18..99 } == true && !saving,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1154,6 +1156,23 @@ private fun ProfileScreen(
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     var genderExpanded by remember { mutableStateOf(false) }
     var showFaceVerification by remember { mutableStateOf(false) }
+    var showEditAccount by remember { mutableStateOf(false) }
+    var translationLanguage by remember { mutableStateOf(LocalProfile.translationLanguage(context)) }
+    var languageSearch by remember { mutableStateOf("") }
+    var languageExpanded by remember { mutableStateOf(false) }
+    val availableLanguages = remember {
+        Locale.getAvailableLocales().mapNotNull { locale ->
+            val code = locale.language
+            val title = locale.getDisplayLanguage(Locale.ENGLISH)
+            if (code.isNotBlank() && title.isNotBlank()) code to title else null
+        }.distinctBy { it.first }.sortedBy { it.second.lowercase(Locale.ROOT) }
+    }
+    if (showEditAccount) {
+        EditAccountScreen(name, about, gender, age, avatarUrl, fg, muted, panel,
+            onBack = { showEditAccount = false },
+            onSave = { n, a, g, years, photo -> onSave(n, a, g, years, photo); showEditAccount = false })
+        return
+    }
     if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
     Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -1211,33 +1230,30 @@ private fun ProfileScreen(
             Switch(checked = online, onCheckedChange = onOnlineChange)
         }
         Spacer(Modifier.height(15.dp))
-        OutlinedTextField(value = editName, onValueChange = { editName = it.take(32) },
-            modifier = Modifier.fillMaxWidth(), label = { Text("Display name") }, singleLine = true)
-        Spacer(Modifier.height(10.dp))
-        Box {
-            OutlinedButton(onClick = { genderExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(editGender, Modifier.weight(1f), textAlign = TextAlign.Start); Icon(Icons.Default.ExpandMore, null)
-            }
-            DropdownMenu(expanded = genderExpanded, onDismissRequest = { genderExpanded = false }) {
-                listOf("Woman", "Man", "Non-binary", "Prefer not to say").forEach { option ->
-                    DropdownMenuItem(text = { Text(option) }, onClick = { editGender = option; genderExpanded = false })
-                }
-            }
+        Button(onClick = { showEditAccount = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Default.Edit, null); Spacer(Modifier.width(8.dp)); Text("Edit account")
         }
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(value = editAge, onValueChange = { editAge = it.filter(Char::isDigit).take(2) },
-            modifier = Modifier.fillMaxWidth(), label = { Text("Age") }, singleLine = true)
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(value = editAbout, onValueChange = { editAbout = it.take(100) },
-            modifier = Modifier.fillMaxWidth(), label = { Text("About") }, maxLines = 3)
-        Spacer(Modifier.height(10.dp))
-        Button(onClick = {
-            val parsedAge = editAge.toIntOrNull()
-            if (editName.isNotBlank() && parsedAge != null && parsedAge in 18..99)
-                onSave(editName.trim(), editAbout.trim(), editGender, parsedAge, null)
-        }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 18..99 } == true,
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Save profile") }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("Message translation", color = fg, fontWeight = FontWeight.Bold)
+        Text("Incoming messages will be translated into this language when supported. If translation fails, the original stays visible.", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value = languageSearch, onValueChange = { languageSearch = it; languageExpanded = true },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text(if (translationLanguage.isBlank()) "Search 100+ languages" else availableLanguages.firstOrNull { it.first == translationLanguage }?.second ?: "Choose language") },
+            trailingIcon = { IconButton(onClick = { languageExpanded = !languageExpanded }) { Icon(Icons.Default.ExpandMore, null) } })
+        DropdownMenu(expanded = languageExpanded, onDismissRequest = { languageExpanded = false }, modifier = Modifier.heightIn(max = 300.dp)) {
+            DropdownMenuItem(text = { Text("Off — show original messages") }, onClick = {
+                translationLanguage = ""; LocalProfile.saveTranslationLanguage(context, ""); languageSearch = ""; languageExpanded = false
+            })
+            availableLanguages.filter { languageSearch.isBlank() || it.second.contains(languageSearch, true) || it.first.equals(languageSearch, true) }
+                .take(80).forEach { (code, title) ->
+                    DropdownMenuItem(text = { Text("${title} (${code})") }, onClick = {
+                        translationLanguage = code; LocalProfile.saveTranslationLanguage(context, code); languageSearch = ""; languageExpanded = false
+                    })
+                }
+        }
+        Text(if (translationLanguage.isBlank()) "Translation is off" else "Selected: ${availableLanguages.firstOrNull { it.first == translationLanguage }?.second ?: translationLanguage}",
+            color = Aqua, fontSize = 10.sp)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.DarkMode, null, tint = Violet)
@@ -1328,6 +1344,60 @@ private fun ProfileScreen(
             color = muted, fontSize = 11.sp, lineHeight = 17.sp)
         Spacer(Modifier.height(16.dp))
         Text("Nexa Connect • Android", color = muted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun EditAccountScreen(
+    name: String, about: String, gender: String, age: Int, avatarUrl: String,
+    fg: Color, muted: Color, panel: Color, onBack: () -> Unit,
+    onSave: (String, String, String, Int, Uri?) -> Unit
+) {
+    var editName by remember { mutableStateOf(name) }
+    var editAbout by remember { mutableStateOf(about) }
+    var editGender by remember { mutableStateOf(gender) }
+    var editAge by remember { mutableStateOf(age.toString()) }
+    var avatarUri by remember { mutableStateOf<Uri?>(null) }
+    var genderExpanded by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
+    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(22.dp)) {
+        TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
+        Text("Edit account", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Update your WhatsApp-style profile details.", color = muted, fontSize = 12.sp)
+        Spacer(Modifier.height(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (avatarUri != null) AvatarView("", editName, 82.dp, localUri = avatarUri, gender = editGender)
+            else AvatarView(avatarUrl, editName, 82.dp, gender = editGender)
+            Spacer(Modifier.width(15.dp))
+            Column {
+                Text("Profile photo", color = fg, fontWeight = FontWeight.SemiBold)
+                Text("Choose a photo from your phone gallery.", color = muted, fontSize = 11.sp)
+                TextButton(onClick = { picker.launch("image/*") }) { Text(if (avatarUri == null && avatarUrl.isBlank()) "Choose avatar" else "Change photo") }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(value = editName, onValueChange = { editName = it.take(32) }, modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        Spacer(Modifier.height(12.dp))
+        Box {
+            OutlinedButton(onClick = { genderExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(editGender, Modifier.weight(1f), textAlign = TextAlign.Start); Icon(Icons.Default.ExpandMore, null)
+            }
+            DropdownMenu(expanded = genderExpanded, onDismissRequest = { genderExpanded = false }) {
+                listOf("Woman", "Man", "Non-binary", "Prefer not to say").forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { editGender = option; genderExpanded = false })
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(value = editAge, onValueChange = { editAge = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("Age") }, singleLine = true)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(value = editAbout, onValueChange = { editAbout = it.take(100) }, modifier = Modifier.fillMaxWidth(), label = { Text("About") }, minLines = 2, maxLines = 3)
+        Spacer(Modifier.height(22.dp))
+        Button(onClick = {
+            val years = editAge.toIntOrNull()
+            if (editName.isNotBlank() && years != null && years in 18..99) onSave(editName.trim(), editAbout.trim(), editGender, years, avatarUri)
+        }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 18..99 } == true,
+            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Save changes") }
     }
 }
 
