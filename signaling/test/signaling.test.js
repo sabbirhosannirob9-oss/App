@@ -10,7 +10,7 @@ test("two registered peers discover and connect without call signaling", async (
   const port = 19000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, NODE_ENV: "test", PORT: String(port) },
     stdio: "ignore"
   });
   const sockets = [];
@@ -146,7 +146,7 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
   const storePort = store.address().port;
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
-    env: { ...process.env, PORT: String(port), SUPABASE_URL: "http://127.0.0.1:" + storePort, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
+    env: { ...process.env, NODE_ENV: "test", PORT: String(port), SUPABASE_URL: "http://127.0.0.1:" + storePort, SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key" },
     stdio: "ignore"
   });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
