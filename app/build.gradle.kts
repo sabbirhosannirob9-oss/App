@@ -1,3 +1,7 @@
+import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -69,11 +73,11 @@ val prepareMobileFaceNet by tasks.registering {
         if (!modelFile.exists()) {
             val zipFile = layout.buildDirectory.file("downloads/mobilefacenet.zip").get().asFile
             zipFile.parentFile.mkdirs()
-            val url = java.net.URL("https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.70.0/mobile_facenet-tflite-float.zip")
+            val url = URL("https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.70.0/mobile_facenet-tflite-float.zip")
             url.openStream().use { input -> zipFile.outputStream().use { input.copyTo(it) } }
-            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(zipFile.readBytes()).joinToString("") { "%02x".format(it) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(zipFile.readBytes()).joinToString("") { "%02x".format(it) }
             check(digest == "110a1469df475c818a2b7f7744676f42160e0925367cb3b1a162460e37f2b0e7") { "MobileFaceNet archive checksum mismatch: $digest" }
-            java.util.zip.ZipInputStream(zipFile.inputStream()).use { zip ->
+            ZipInputStream(zipFile.inputStream()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     if (entry.name.endsWith("/face_recognizer.tflite")) {
