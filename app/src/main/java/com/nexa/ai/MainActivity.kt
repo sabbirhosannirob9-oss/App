@@ -77,6 +77,8 @@ private object LocalProfile {
     fun gender(context: Context) = prefs(context).getString("gender", "Prefer not to say") ?: "Prefer not to say"
     fun age(context: Context) = prefs(context).getInt("age", 18)
     fun avatar(context: Context) = prefs(context).getString("avatar_url", "") ?: ""
+    fun isDiscoverable(context: Context) = prefs(context).getBoolean("discoverable", true)
+    fun saveDiscoverable(context: Context, visible: Boolean) { prefs(context).edit().putBoolean("discoverable", visible).apply() }
     private const val DEFAULT_SERVER_URL = "wss://nexa-connect-signaling.onrender.com/signal"
     fun serverUrl(context: Context) = (prefs(context).getString("server_url", "") ?: "").ifBlank { DEFAULT_SERVER_URL }
     fun saveServerUrl(context: Context, url: String) { prefs(context).edit().putString("server_url", url.trim()).apply() }
@@ -142,7 +144,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var profileAge by remember { mutableIntStateOf(LocalProfile.age(context)) }
     var profileAvatar by remember { mutableStateOf(LocalProfile.avatar(context)) }
     var profileSaving by remember { mutableStateOf(false) }
-    var online by remember { mutableStateOf(true) }
+    var online by remember { mutableStateOf(LocalProfile.isDiscoverable(context)) }
     var dark by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf("Active") }
     var selectedContact by remember { mutableStateOf<Contact?>(null) }
@@ -553,6 +555,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         dark = dark, fg = fg, muted = secondary, panel = panel,
                         onOnlineChange = { visible ->
                             online = visible
+                            LocalProfile.saveDiscoverable(context, visible)
                             Thread {
                                 runCatching { NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge, profileAvatar, visible) }
                             }.start()
