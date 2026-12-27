@@ -70,9 +70,12 @@ private object LocalProfile {
     private const val DEFAULT_SERVER_URL = "wss://nexa-connect-signaling.onrender.com/signal"
     fun serverUrl(context: Context) = (prefs(context).getString("server_url", "") ?: "").ifBlank { DEFAULT_SERVER_URL }
     fun saveServerUrl(context: Context, url: String) { prefs(context).edit().putString("server_url", url.trim()).apply() }
+    fun bindAuthIdentity(context: Context, userId: String) {
+        if (userId.isNotBlank()) prefs(context).edit().putString("id", userId).apply()
+    }
     fun save(context: Context, name: String, about: String) {
         prefs(context).edit().putBoolean("ready", true)
-            .putString("id", id(context).ifBlank { UUID.randomUUID().toString() })
+            .putString("id", NexaAuth.userId(context).ifBlank { id(context).ifBlank { UUID.randomUUID().toString() } })
             .putString("name", name.trim()).putString("about", about.trim()).apply()
     }
     fun contacts(context: Context): List<Contact> {
@@ -115,6 +118,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NexaMainApp(onSignedOut: () -> Unit) {
     val context = LocalContext.current
+    LocalProfile.bindAuthIdentity(context, NexaAuth.userId(context))
     var profileReady by remember { mutableStateOf(LocalProfile.isReady(context)) }
     var profileName by remember { mutableStateOf(LocalProfile.name(context)) }
     var profileAbout by remember { mutableStateOf(LocalProfile.about(context)) }
@@ -342,6 +346,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 onBack = { onboardingStep = 2 },
                 onSave = { name, about ->
                     LocalProfile.save(context, name, about)
+                    runCatching { NexaAuth.upsertProfile(context, name, about) }
                     profileName = name.trim()
                     profileAbout = about.trim()
                     profileReady = true
@@ -492,6 +497,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         onDisconnect = { signaling.close(); signalState = "Offline" },
                         onSave = { name, about ->
                             LocalProfile.save(context, name, about)
+                            runCatching { NexaAuth.upsertProfile(context, name, about) }
                             profileName = name
                             profileAbout = about
                             signaling.updateProfile(name, about)
