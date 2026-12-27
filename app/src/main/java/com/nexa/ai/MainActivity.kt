@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -88,6 +89,10 @@ private object LocalProfile {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NexaAlerts.ensureChannels(this)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
+        }
         setContent { NexaConnectApp() }
     }
 }
@@ -162,7 +167,9 @@ private fun NexaConnectApp() {
                     }
                     "incoming-connect-request" -> {
                         val user = event.optJSONObject("user") ?: return@post
-                        incomingRequests.add(event.optString("requestId") to Contact(user.optString("id"), user.optString("name"), user.optString("about")))
+                        val requester = Contact(user.optString("id"), user.optString("name"), user.optString("about"))
+                        incomingRequests.add(event.optString("requestId") to requester)
+                        NexaAlerts.post(context, "connections", "Connection request", "${requester.name} wants to connect with you")
                     }
                     "connection-established" -> {
                         val user = event.optJSONObject("user") ?: return@post
@@ -206,7 +213,7 @@ private fun NexaConnectApp() {
                             callStatus = "Incoming call"
                         }
                     }
-                    "answer" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) }
+                    "answer" -> { NexaAlerts.stopCallTone(); event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) } }
                     "ice" -> event.optJSONObject("payload")?.let { callManagerRef[0]?.addRemoteIce(it) }
                     "bye" -> {
                         callManagerRef[0]?.close()
@@ -219,7 +226,7 @@ private fun NexaConnectApp() {
                     "chat" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: return@post
-                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(ChatMessage(payload.optString("text"), false))
+                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(ChatMessage(payload.optString("text"), false))\n                        val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"\n                        if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, payload.optString("text"))
                     }
                     "connect-request-declined" -> signalState = "Connection request declined"
                     "peer-offline" -> signalState = "That person is offline"
@@ -944,6 +951,52 @@ private fun ProfileScreen(
             label = { Text("WebSocket URL (wss://)") }, placeholder = { Text("wss://your-server.example/signal") })
         TextButton(onClick = onDisconnect) { Text("Disconnect from server") }
         Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("Notifications & sounds", color = fg, fontWeight = FontWeight.Bold)
+        var alertsOn by remember { mutableStateOf(NexaAlerts.enabled(LocalContext.current)) }
+        var vibrationOn by remember { mutableStateOf(NexaAlerts.vibrate(LocalContext.current)) }
+        val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                NexaAlerts.setMessageUri(context, uri)
+                NexaAlerts.ensureChannels(context)
+                NexaAlerts.preview(context, uri)
+            }
+        }
+        val callSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                NexaAlerts.setCallUri(context, uri)
+                NexaAlerts.ensureChannels(context)
+                NexaAlerts.preview(context, uri)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Notifications", Modifier.weight(1f), color = fg)
+            Switch(checked = alertsOn, onCheckedChange = { alertsOn = it; NexaAlerts.setEnabled(context, it) })
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Vibration", Modifier.weight(1f), color = fg)
+            Switch(checked = vibrationOn, onCheckedChange = { vibrationOn = it; NexaAlerts.setVibrate(context, it); NexaAlerts.ensureChannels(context) })
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Message notification sound", color = fg, fontSize = 12.sp)
+                Text(if (NexaAlerts.messageUri(context) == null) "System default" else "Custom sound selected", color = muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = { soundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.messageUri(context)) }) { Text("Preview") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Incoming call ringtone", color = fg, fontSize = 12.sp)
+                Text(if (NexaAlerts.callUri(context) == null) "System default" else "Custom sound selected", color = muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = { callSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.callUri(context)) }) { Text("Preview") }
+        }
+        Text("Sound changes may require Android notification-channel settings to be refreshed if the system has already locked an older channel.", color = muted, fontSize = 10.sp)
+        Spacer(Modifier.height(12.dp))
         Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text("Only your profile and connected contact names are saved locally. Chat messages, images, voice notes and call history are not stored. Clearing app data or uninstalling removes your local profile and contacts.",
