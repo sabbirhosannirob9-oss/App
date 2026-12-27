@@ -1533,7 +1533,7 @@ private fun CollapsingPageHeader(
     Column(Modifier.fillMaxWidth().height(headerHeight), verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = fg, fontSize = 25.sp - (progress * 5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(title, color = fg, fontSize = (25f - progress * 5f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 if (progress < 0.85f) {
                     Text(subtitle, color = muted, fontSize = 11.sp, maxLines = 1)
                 }
