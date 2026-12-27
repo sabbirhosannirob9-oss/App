@@ -135,7 +135,10 @@ private fun NexaConnectApp() {
                     "error" -> signalState = event.optString("code", "Signaling error")
                 }
             } },
-            onState = { state -> mainHandler.post { signalState = state } }
+            onState = { state -> mainHandler.post {
+                signalState = state
+                if (state == "Offline" || state.startsWith("Connection failed")) liveMessages.values.forEach { it.clear() }
+            } }
         ).also { signalingRef[0] = it }
     }
     var onboardingStep by remember { mutableStateOf(0) }
@@ -207,7 +210,10 @@ private fun NexaConnectApp() {
                             signaling.sendChat(selectedContact!!.id, message)
                             liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }.add(ChatMessage(message, true))
                         },
-                        onBack = { selectedContact = null }
+                        onBack = {
+                            liveMessages[selectedContact!!.id]?.clear()
+                            selectedContact = null
+                        }
                     )
                 } else when (tab) {
                     "Connections" -> ConnectionsScreen(
