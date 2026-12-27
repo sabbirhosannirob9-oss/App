@@ -14,7 +14,9 @@ class WebRtcCallManager(
     private val videoEnabled: Boolean,
     private val sendSignal: (String, String, org.json.JSONObject) -> Unit,
     private val onState: (String) -> Unit,
-    private val onRemoteVideo: (VideoTrack?) -> Unit
+    private val onRemoteVideo: (VideoTrack?) -> Unit,
+    private val onDataMessage: (String) -> Unit = {},
+    private val dataOnly: Boolean = false
 ) {
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
@@ -26,6 +28,7 @@ class WebRtcCallManager(
     private var cameraCapturer: CameraVideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var localRenderer: SurfaceViewRenderer? = null
+    @Volatile private var dataChannel: DataChannel? = null
 
     init {
         PeerConnectionFactory.initialize(
@@ -66,7 +69,7 @@ class WebRtcCallManager(
             override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) {}
             override fun onAddStream(stream: MediaStream) {}
             override fun onRemoveStream(stream: MediaStream) {}
-            override fun onDataChannel(channel: DataChannel) {}
+            override fun onDataChannel(channel: DataChannel) { attachDataChannel(channel) }
             override fun onRenegotiationNeeded() {}
             override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<MediaStream>) {
                 (receiver.track() as? VideoTrack)?.let { remoteVideo = it; onRemoteVideo(it) }
@@ -79,7 +82,31 @@ class WebRtcCallManager(
         val audioSource = factory.createAudioSource(MediaConstraints())
         audioTrack = factory.createAudioTrack("nexa-audio", audioSource)
         peer.addTrack(audioTrack, listOf("nexa-stream"))
+        audioTrack.setEnabled(!dataOnly)
+        attachDataChannel(peer.createDataChannel("nexa-data", DataChannel.Init()))
         if (videoEnabled) startCamera()
+    }
+
+    private fun attachDataChannel(channel: DataChannel) {
+        dataChannel = channel
+        channel.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previousAmount: Long) {}
+            override fun onStateChange() {
+                if (channel.state() == DataChannel.State.OPEN) onState("Peer connection ready")
+            }
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                if (buffer.binary) return
+                val bytes = ByteArray(buffer.data.remaining())
+                buffer.data.get(bytes)
+                onDataMessage(String(bytes, Charsets.UTF_8))
+            }
+        })
+    }
+
+    fun sendText(text: String): Boolean {
+        val channel = dataChannel ?: return false
+        if (channel.state() != DataChannel.State.OPEN) return false
+        return channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8)), false))
     }
 
     private fun startCamera() {
@@ -193,6 +220,7 @@ class WebRtcCallManager(
         runCatching { localRenderer?.release() }
         runCatching { surfaceHelper?.dispose() }
         runCatching { cameraCapturer?.dispose() }
+        runCatching { dataChannel?.close(); dataChannel?.dispose() }
         runCatching { peer.close(); peer.dispose() }
         runCatching { audioTrack.dispose(); factory.dispose(); egl.release() }
         onRemoteVideo(null)
