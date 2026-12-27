@@ -43,16 +43,15 @@ test("two registered peers exchange ephemeral offer/answer/ICE", async () => {
     await Promise.all([once(a, "open"), once(b, "open")]);
 
     const registeredA = waitFor(a, "registered");
-    const registeredB = waitFor(b, "registered");
     a.send(JSON.stringify({ type: "register", profile: { id: "peer-alpha-0001", name: "Alpha" } }));
+    await registeredA;
+
+    // Subscribe before Bravo registers: registration broadcasts the peer list
+    // to Alpha immediately, so attaching after both registrations can miss it.
+    const initialPeerList = waitFor(a, "presence-list");
+    const registeredB = waitFor(b, "registered");
     b.send(JSON.stringify({ type: "register", profile: { id: "peer-bravo-0002", name: "Bravo" } }));
-    await Promise.all([registeredA, registeredB]);
-    await delay(30);
-    // Request a fresh baseline list so the following assertion cannot
-    // accidentally wait for the initial registration broadcast.
-    const baselineList = waitFor(a, "presence-list");
-    a.send(JSON.stringify({ type: "list-users" }));
-    await baselineList;
+    await Promise.all([registeredB, initialPeerList]);
     await delay(30);
     const awayList = waitFor(a, "presence-list");
     b.send(JSON.stringify({ type: "app-state", status: "away" }));
