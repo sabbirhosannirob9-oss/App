@@ -6,10 +6,12 @@ import android.os.Handler
 import android.os.Looper
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -44,7 +47,7 @@ private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
 private data class Contact(val id: String, val name: String, val about: String = "")
-private data class ChatMessage(val body: String, val mine: Boolean)
+private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null)
 
 private object LocalProfile {
     private const val PREFS = "nexa_local_profile"
@@ -177,6 +180,10 @@ private fun NexaConnectApp() {
                                         }
                                     }
                                 } },
+                                onFileReceived = { name, mime, bytes -> mainHandler.post {
+                                    liveMessages.getOrPut(peer.id) { mutableStateListOf() }
+                                        .add(ChatMessage(name, false, if (mime.startsWith("image/")) bytes else null))
+                                } },
                                 dataOnly = true
                             )
                             callManagerRef[0]?.close()
@@ -231,6 +238,10 @@ private fun NexaConnectApp() {
                                 .add(ChatMessage(packet.optString("body"), false))
                         }
                     }
+                } },
+                onFileReceived = { name, mime, bytes -> mainHandler.post {
+                    liveMessages.getOrPut(peer.id) { mutableStateListOf() }
+                        .add(ChatMessage(name, false, if (mime.startsWith("image/")) bytes else null))
                 } },
                 dataOnly = true
             )
@@ -350,6 +361,12 @@ private fun NexaConnectApp() {
                     ChatScreen(
                         contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
                         messages = liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() },
+                        onSendFile = { name, mime, bytes ->
+                            if (callManagerRef[0]?.sendFile(name, mime, bytes) == true) {
+                                liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }
+                                    .add(ChatMessage(name, true, if (mime.startsWith("image/")) bytes else null))
+                            } else signalState = "Peer connection is not ready or file is too large"
+                        },
                         onVoiceCall = { video ->
                             val required = if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
                                 else arrayOf(Manifest.permission.RECORD_AUDIO)
@@ -672,9 +689,20 @@ private fun ContactRow(
 private fun ChatScreen(
     contact: Contact, fg: Color, muted: Color, panel: Color,
     messages: androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>,
-    onVoiceCall: (Boolean) -> Unit, onSend: (String) -> Unit, onBack: () -> Unit
+    onVoiceCall: (Boolean) -> Unit, onSendFile: (String, String, ByteArray) -> Unit,
+    onSend: (String) -> Unit, onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var draft by remember { mutableStateOf("") }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: byteArrayOf()
+            if (bytes.size <= 3 * 1024 * 1024) {
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                onSendFile("Image", mime, bytes)
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().background(Ink)) {
         Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 7.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -698,13 +726,20 @@ private fun ChatScreen(
                 color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
             if (messages.isNotEmpty()) {
                 messages.forEach { msg ->
-                    Text(msg.body, color = fg, modifier = Modifier.padding(6.dp)
-                        .clip(RoundedCornerShape(12.dp)).background(Panel2).padding(10.dp))
+                    if (msg.imageBytes != null) {
+                        val bitmap = remember(msg.imageBytes) { BitmapFactory.decodeByteArray(msg.imageBytes, 0, msg.imageBytes.size) }
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = msg.body,
+                            modifier = Modifier.padding(6.dp).widthIn(max = 250.dp).heightIn(max = 240.dp)
+                                .clip(RoundedCornerShape(14.dp)))
+                    } else {
+                        Text(msg.body, color = fg, modifier = Modifier.padding(6.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(Panel2).padding(10.dp))
+                    }
                 }
             }
         }
         Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { }) { Icon(Icons.Default.Add, null, tint = muted) }
+            IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Default.Add, null, tint = muted) }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
                 placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
             IconButton(onClick = {
