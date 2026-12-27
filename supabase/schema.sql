@@ -27,7 +27,7 @@ alter table public.profiles add constraint profiles_age_adult_check check (age >
 
 -- Verification flags are moderator-controlled; ordinary users cannot set them.
 revoke update on public.profiles from authenticated;
-grant update (display_name, about, avatar_url, gender, age, is_discoverable, country_code, country_name) on public.profiles to authenticated;
+grant update (display_name, about, avatar_url, gender, age, is_discoverable, country_code, country_name, location_verified) on public.profiles to authenticated;
 
 alter table public.profiles enable row level security;
 
