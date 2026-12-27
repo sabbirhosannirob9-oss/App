@@ -46,6 +46,12 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Inspect official MobileFaceNet TFLite package
+        run: |
+          curl --fail --location --retry 3 --output /tmp/mobilefacenet.zip "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/mobile_facenet/releases/v0.70.0/mobile_facenet-tflite-float.zip"
+          unzip -l /tmp/mobilefacenet.zip
+          sha256sum /tmp/mobilefacenet.zip
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
