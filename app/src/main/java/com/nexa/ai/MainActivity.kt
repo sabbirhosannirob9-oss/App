@@ -218,8 +218,10 @@ private fun NexaConnectApp() {
                         } else {
                             incomingOffer = peer to payload
                             callStatus = "Incoming call"
-                            NexaAlerts.post(context, "calls", "Incoming call", peer.name)
-                            NexaAlerts.startCallTone(context)
+                            val isVideoCall = payload.optString("mode") == "video"
+                            NexaAlerts.post(context, if (isVideoCall) "video_calls" else "voice_calls",
+                                if (isVideoCall) "Incoming video call" else "Incoming voice call", peer.name)
+                            NexaAlerts.startCallTone(context, isVideoCall)
                         }
                     }
                     "answer" -> { NexaAlerts.stopCallTone(); event.optJSONObject("payload")?.let { callManagerRef[0]?.acceptAnswer(it) } }
@@ -971,20 +973,34 @@ private fun ProfileScreen(
         Text("Notifications & sounds", color = fg, fontWeight = FontWeight.Bold)
         var alertsOn by remember { mutableStateOf(NexaAlerts.enabled(context)) }
         var vibrationOn by remember { mutableStateOf(NexaAlerts.vibrate(context)) }
-        val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val messageSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                NexaAlerts.setMessageUri(context, uri)
-                NexaAlerts.ensureChannels(context)
-                NexaAlerts.preview(context, uri)
+                NexaAlerts.setMessageUri(context, uri); NexaAlerts.ensureChannels(context); NexaAlerts.preview(context, uri)
             }
         }
-        val callSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val connectionSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                NexaAlerts.setCallUri(context, uri)
-                NexaAlerts.ensureChannels(context)
-                NexaAlerts.preview(context, uri)
+                NexaAlerts.setConnectionUri(context, uri); NexaAlerts.ensureChannels(context); NexaAlerts.preview(context, uri)
+            }
+        }
+        val voiceSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                NexaAlerts.setVoiceCallUri(context, uri); NexaAlerts.ensureChannels(context); NexaAlerts.preview(context, uri)
+            }
+        }
+        val videoSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                NexaAlerts.setVideoCallUri(context, uri); NexaAlerts.ensureChannels(context); NexaAlerts.preview(context, uri)
+            }
+        }
+        val ringbackSoundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                NexaAlerts.setRingbackUri(context, uri); NexaAlerts.preview(context, uri)
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -998,35 +1014,44 @@ private fun ProfileScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Message notification sound", color = fg, fontSize = 12.sp)
-                Text(if (NexaAlerts.messageUri(context) == null) "System default" else "Custom sound selected", color = muted, fontSize = 10.sp)
+                Text(if (NexaAlerts.hasCustomMessage(context)) "Custom sound selected" else "Nexa signature sound", color = muted, fontSize = 10.sp)
             }
-            TextButton(onClick = { soundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { messageSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
             TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.messageUri(context)) }) { Text("Preview") }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Incoming call ringtone", color = fg, fontSize = 12.sp)
-                Text(if (NexaAlerts.callUri(context) == null) "System default" else "Custom sound selected", color = muted, fontSize = 10.sp)
+                Text("Connection request sound", color = fg, fontSize = 12.sp)
+                Text(if (NexaAlerts.hasCustomConnection(context)) "Custom sound selected" else "Nexa connection chime", color = muted, fontSize = 10.sp)
             }
-            TextButton(onClick = { callSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
-            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.callUri(context)) }) { Text("Preview") }
+            TextButton(onClick = { connectionSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.connectionUri(context)) }) { Text("Preview") }
         }
-        val ringbackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                NexaAlerts.setRingbackUri(context, uri)
-                NexaAlerts.preview(context, uri)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Incoming voice call ringtone", color = fg, fontSize = 12.sp)
+                Text(if (NexaAlerts.hasCustomVoiceCall(context)) "Custom sound selected" else "Nexa voice ringtone", color = muted, fontSize = 10.sp)
             }
+            TextButton(onClick = { voiceSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.voiceCallUri(context)) }) { Text("Preview") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Incoming video call ringtone", color = fg, fontSize = 12.sp)
+                Text(if (NexaAlerts.hasCustomVideoCall(context)) "Custom sound selected" else "Nexa video ringtone", color = muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = { videoSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.videoCallUri(context)) }) { Text("Preview") }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Outgoing ringback tone", color = fg, fontSize = 12.sp)
-                Text(if (NexaAlerts.ringbackUri(context) == null) "System default" else "Custom sound selected", color = muted, fontSize = 10.sp)
+                Text(if (NexaAlerts.hasCustomRingback(context)) "Custom sound selected" else "Nexa ringback tone", color = muted, fontSize = 10.sp)
             }
-            TextButton(onClick = { ringbackPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { ringbackSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
             TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.ringbackUri(context)) }) { Text("Preview") }
         }
-        Text("Sound changes may require Android notification-channel settings to be refreshed if the system has already locked an older channel.", color = muted, fontSize = 10.sp)
+        Text("Each sound has its own setting. Android may keep an older notification channel preference until the app's notification channel settings are refreshed.", color = muted, fontSize = 10.sp)
         Spacer(Modifier.height(12.dp))
         Text("Privacy", color = fg, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
