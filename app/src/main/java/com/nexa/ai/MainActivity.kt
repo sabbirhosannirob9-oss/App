@@ -65,7 +65,7 @@ private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
 private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0)
-private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "")
+private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "", val status: String = "sent")
 
 private object LocalProfile {
     private const val PREFS = "nexa_local_profile"
@@ -154,6 +154,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     val activeUsers = remember { mutableStateListOf<Contact>() }
     val incomingRequests = remember { mutableStateListOf<Pair<String, Contact>>() }
     val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
+    val typingUsers = remember { mutableStateMapOf<String, Boolean>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
     val callManagerRef = remember { arrayOfNulls<WebRtcCallManager>(1) }
@@ -282,6 +283,28 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         remoteVideoTrack = null
                         callStatus = "Call ended"
                     }
+                    "typing" -> {
+                        val from = event.optString("from")
+                        val payload = event.optJSONObject("payload") ?: JSONObject()
+                        typingUsers[from] = payload.optBoolean("isTyping")
+                    }
+                    "chat-read" -> {
+                        val ids = event.optJSONArray("ids") ?: JSONArray()
+                        for (i in 0 until ids.length()) {
+                            val id = ids.optString(i)
+                            liveMessages.values.forEach { list ->
+                                val index = list.indexOfFirst { it.messageId == id }
+                                if (index >= 0) list[index] = list[index].copy(status = "read")
+                            }
+                        }
+                    }
+                    "chat-delivered" -> {
+                        val id = event.optString("id")
+                        liveMessages.values.forEach { list ->
+                            val index = list.indexOfFirst { it.messageId == id }
+                            if (index >= 0 && list[index].status != "read") list[index] = list[index].copy(status = "delivered")
+                        }
+                    }
                     "chat" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: return@post
@@ -297,8 +320,9 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             ChatMessage(body, false,
                                 if (mime.startsWith("image/")) bytes else null,
                                 if (mime.startsWith("audio/")) bytes else null,
-                                messageId = event.optString("id"), mimeType = mime)
+                                messageId = event.optString("id"), mimeType = mime, status = event.optString("status", "delivered"))
                         )
+                        if (selectedContact?.id == from) signalingRef[0]?.markChatRead(from)
                         val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"
                         if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, body)
                     }
@@ -308,7 +332,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         liveMessages[peerId]?.lastOrNull()?.let { last ->
                             if (last.messageId.isBlank()) {
                                 val index = liveMessages[peerId]?.lastIndex ?: -1
-                                if (index >= 0) liveMessages[peerId]?.set(index, last.copy(messageId = id))
+                                if (index >= 0) liveMessages[peerId]?.set(index, last.copy(messageId = id, status = event.optString("status", "sent")))
                             }
                         }
                     }
@@ -331,7 +355,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             list.add(ChatMessage(body, row.optString("sender_id") == LocalProfile.id(context),
                                 if (mime.startsWith("image/")) bytes else null,
                                 if (mime.startsWith("audio/")) bytes else null,
-                                messageId = row.optString("id"), mimeType = mime))
+                                messageId = row.optString("id"), mimeType = mime, status = row.optString("status", "sent")))
                         }
                     }
                     "connect-request-declined" -> signalState = "Connection request declined"
@@ -509,6 +533,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     ChatScreen(
                         contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
                         messages = liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() },
+                        isPeerTyping = typingUsers[selectedContact!!.id] == true,
+                        onTyping = { typing -> signaling.sendTyping(selectedContact!!.id, typing) },
                         onSendFile = { name, mime, bytes ->
                             val peerId = selectedContact!!.id
                             if (signaling.sendChatAttachment(peerId, name, mime, bytes)) {
@@ -547,7 +573,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 liveMessages.getOrPut(peerId) { mutableStateListOf() }.add(ChatMessage(message, true))
                             } else signalState = "Message could not be sent. Check your connection."
                         },
-                        onBack = { selectedContact = null }
+                        onBack = { signaling.sendTyping(selectedContact!!.id, false); selectedContact = null }
                     )
                 } else when (tab) {
                     "Connections" -> ConnectionsScreen(
@@ -915,6 +941,7 @@ private fun ContactRow(
 private fun ChatScreen(
     contact: Contact, fg: Color, muted: Color, panel: Color,
     messages: androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>,
+    isPeerTyping: Boolean, onTyping: (Boolean) -> Unit,
     onVoiceCall: (Boolean) -> Unit, onSendFile: (String, String, ByteArray) -> Unit,
     onSend: (String) -> Unit, onBack: () -> Unit
 ) {
@@ -925,6 +952,8 @@ private fun ChatScreen(
     var recordFile by remember { mutableStateOf<File?>(null) }
     var attachmentMenu by remember { mutableStateOf(false) }
     var emojiPanel by remember { mutableStateOf(false) }
+    var typingVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isPeerTyping) { typingVisible = isPeerTyping; if (isPeerTyping) { kotlinx.coroutines.delay(2800); typingVisible = false } }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: byteArrayOf()
@@ -960,7 +989,7 @@ private fun ChatScreen(
             AvatarView(contact.avatarUrl, contact.name, 42.dp)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("Private connection", color = muted, fontSize = 10.sp)
+                Text(if (typingVisible) "typing…" else "Private chat · 12-hour auto-delete", color = if (typingVisible) Aqua else muted, fontSize = 10.sp)
             }
             IconButton(onClick = { onVoiceCall(false) }) { Icon(Icons.Default.Call, null, tint = Aqua) }
             IconButton(onClick = { onVoiceCall(true) }) { Icon(Icons.Default.Videocam, null, tint = Aqua) }
@@ -971,7 +1000,7 @@ private fun ChatScreen(
                     Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.height(10.dp))
                     Text("Temporary chat", color = fg, fontWeight = FontWeight.Bold)
-                    Text("Peer-to-peer messages. Nothing is saved to a server or this device.", color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
+                    Text("Messages, photos, voice notes and files are automatically deleted from the server after 12 hours.", color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
                 }
             } else {
                 messages.forEach { msg ->
@@ -996,6 +1025,7 @@ private fun ChatScreen(
                             } else {
                                 Text(msg.body, color = Color.White, fontSize = 14.sp, lineHeight = 19.sp)
                             }
+                            if (msg.mine) Text(when (msg.status) { "read" -> "Seen"; "delivered" -> "Delivered"; else -> "Sent" }, color = Color.White.copy(alpha = 0.72f), fontSize = 9.sp, modifier = Modifier.align(Alignment.End))
                         }
                     }
                 }
@@ -1021,8 +1051,8 @@ private fun ChatScreen(
                     recordFile = null
                 } else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
             }) { Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, null, tint = if (recording) Color(0xFFFF4058) else muted) }
-            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-            IconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = ""; emojiPanel = false } }) { Icon(Icons.Default.Send, null, tint = Aqua) }
+            OutlinedTextField(value = draft, onValueChange = { draft = it; onTyping(it.isNotBlank()) }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
+            IconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = ""; onTyping(false); emojiPanel = false } }) { Icon(Icons.Default.Send, null, tint = Aqua) }
         }
     }
 }
