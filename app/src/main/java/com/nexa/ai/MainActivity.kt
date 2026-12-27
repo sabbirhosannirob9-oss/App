@@ -1237,7 +1237,7 @@ private fun ProfileScreen(
         Text("Verification center", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Spacer(Modifier.height(9.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.FactCheck, null, tint = Aqua)
+            Icon(Icons.Default.Shield, null, tint = Aqua)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("Gender", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Text("Self-declared · Not independently verified", color = muted, fontSize = 10.sp)
