@@ -29,3 +29,29 @@ The Android app uses `app/google-services.json`, which is the client configurati
 - Text and attachment messages are persisted before delivery, so a recipient can retrieve them from chat history after reconnecting, provided the SQL migration and Render secret are configured.
 - Voice/video calls and TURN signaling are not part of this build. No call history is collected.
 - The health response includes `pushConfigured: true` only when the Admin SDK credential loaded successfully. TURN configuration is not used because voice/video calls have been removed.
+
+## Verification review (manual approval required)
+
+The app submits gender-document and approximate-location requests to the private `profile_verification_requests` table. Uploaded gender evidence is stored in the private `nexa-verification` bucket. The app never marks a request verified by itself; users cannot update verification flags.
+
+Review requests only from a trusted moderator session or the Supabase SQL Editor (service-role access). Inspect the private evidence in Storage, then approve or reject the request. For approval, update both the request and the corresponding profile flag:
+
+```sql
+-- Replace the UUID with the request id after reviewing the evidence.
+update public.profile_verification_requests
+set status = 'approved', reviewed_at = now(), reviewer_note = 'Reviewed'
+where id = 'REQUEST_UUID';
+
+-- Set exactly one flag according to verification_type.
+update public.profiles
+set gender_verified = true
+where id = (select user_id from public.profile_verification_requests where id = 'REQUEST_UUID')
+  and (select verification_type from public.profile_verification_requests where id = 'REQUEST_UUID') = 'gender';
+
+update public.profiles
+set location_verified = true
+where id = (select user_id from public.profile_verification_requests where id = 'REQUEST_UUID')
+  and (select verification_type from public.profile_verification_requests where id = 'REQUEST_UUID') = 'location';
+```
+
+For rejection, set `status = 'rejected'`, `reviewed_at = now()`, and a short non-sensitive `reviewer_note`; keep the matching profile flag false. Remove uploaded evidence from the private bucket after review according to the moderation retention policy. Never publish identity documents or precise location coordinates.
