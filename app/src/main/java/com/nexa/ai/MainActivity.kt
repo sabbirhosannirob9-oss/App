@@ -993,6 +993,9 @@ private fun ChatScreen(
     var recordFile by remember { mutableStateOf<File?>(null) }
     var attachmentMenu by remember { mutableStateOf(false) }
     var emojiPanel by remember { mutableStateOf(false) }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var searchText by remember { mutableStateOf("") }
+    val visibleMessages = messages.filter { searchText.isBlank() || it.body.contains(searchText, true) }
     var typingVisible by remember { mutableStateOf(false) }
     LaunchedEffect(isPeerTyping) { typingVisible = isPeerTyping; if (isPeerTyping) { kotlinx.coroutines.delay(2800); typingVisible = false } }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1032,9 +1035,11 @@ private fun ChatScreen(
                 Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(if (typingVisible) "typing…" else "Private chat · 12-hour auto-delete", color = if (typingVisible) Aqua else muted, fontSize = 10.sp)
             }
+            IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) searchText = "" }) { Icon(Icons.Default.Search, null, tint = Aqua) }
             IconButton(onClick = { onVoiceCall(false) }) { Icon(Icons.Default.Call, null, tint = Aqua) }
             IconButton(onClick = { onVoiceCall(true) }) { Icon(Icons.Default.Videocam, null, tint = Aqua) }
         }
+        if (searchExpanded) OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), placeholder = { Text("Search this conversation") }, leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { IconButton(onClick = { searchText = "" }) { Icon(Icons.Default.Close, null) } }, singleLine = true, shape = RoundedCornerShape(14.dp))
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(chatScroll).padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (messages.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(top = 54.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1044,7 +1049,8 @@ private fun ChatScreen(
                     Text("Messages, photos, voice notes and files are automatically deleted from the server after 12 hours.", color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
                 }
             } else {
-                messages.forEach { msg ->
+                if (visibleMessages.isEmpty()) Text("No matching messages", color = muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(18.dp), textAlign = TextAlign.Center)
+                visibleMessages.forEach { msg ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (msg.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
                         Column(
                             Modifier.widthIn(max = 270.dp).clip(
