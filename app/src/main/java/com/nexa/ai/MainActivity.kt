@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import com.google.firebase.messaging.FirebaseMessaging
 
 private val Ink = Color(0xFF080D17)
 private val Panel = Color(0xFF121C2B)
@@ -156,7 +157,11 @@ private fun NexaConnectApp() {
         SignalingClient(
             onEvent = { event -> mainHandler.post {
                 when (event.optString("type")) {
-                    "registered" -> signalingRef[0]?.syncConnections(contacts.map { it.id })
+                    "registered" -> {
+                        signalingRef[0]?.syncConnections(contacts.map { it.id })
+                        FirebaseMessaging.getInstance().token
+                            .addOnSuccessListener { token -> signalingRef[0]?.registerPushToken(token) }
+                    }
                     "presence-list" -> {
                         activeUsers.clear()
                         val users = event.optJSONArray("users") ?: JSONArray()
