@@ -65,7 +65,7 @@ private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
 private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0)
-private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null)
+private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "")
 
 private object LocalProfile {
     private const val PREFS = "nexa_local_profile"
@@ -285,9 +285,54 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     "chat" -> {
                         val from = event.optString("from")
                         val payload = event.optJSONObject("payload") ?: return@post
-                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(ChatMessage(payload.optString("text"), false))
+                        val attachment = payload.optJSONObject("attachment")
+                        val mime = attachment?.optString("mime").orEmpty()
+                        val bytes = attachment?.optString("base64")?.takeIf { it.isNotBlank() }?.let {
+                            runCatching { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }.getOrNull()
+                        }
+                        val body = payload.optString("text").ifBlank {
+                            attachment?.optString("name").orEmpty().ifBlank { "Attachment" }
+                        }
+                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(
+                            ChatMessage(body, false,
+                                if (mime.startsWith("image/")) bytes else null,
+                                if (mime.startsWith("audio/")) bytes else null,
+                                messageId = event.optString("id"), mimeType = mime)
+                        )
                         val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"
-                        if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, payload.optString("text"))
+                        if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, body)
+                    }
+                    "chat-sent" -> {
+                        val id = event.optString("id")
+                        val peerId = event.optString("to")
+                        liveMessages[peerId]?.lastOrNull()?.let { last ->
+                            if (last.messageId.isBlank()) {
+                                val index = liveMessages[peerId]?.lastIndex ?: -1
+                                if (index >= 0) liveMessages[peerId]?.set(index, last.copy(messageId = id))
+                            }
+                        }
+                    }
+                    "chat-history" -> {
+                        val peerId = event.optString("with")
+                        val rows = event.optJSONArray("messages") ?: JSONArray()
+                        val list = liveMessages.getOrPut(peerId) { mutableStateListOf() }
+                        list.clear()
+                        for (i in 0 until rows.length()) {
+                            val row = rows.optJSONObject(i) ?: continue
+                            val payload = row.optJSONObject("payload") ?: JSONObject()
+                            val attachment = payload.optJSONObject("attachment")
+                            val mime = attachment?.optString("mime").orEmpty()
+                            val bytes = attachment?.optString("base64")?.takeIf { it.isNotBlank() }?.let {
+                                runCatching { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }.getOrNull()
+                            }
+                            val body = payload.optString("text").ifBlank {
+                                attachment?.optString("name").orEmpty().ifBlank { "Attachment" }
+                            }
+                            list.add(ChatMessage(body, row.optString("sender_id") == LocalProfile.id(context),
+                                if (mime.startsWith("image/")) bytes else null,
+                                if (mime.startsWith("audio/")) bytes else null,
+                                messageId = row.optString("id"), mimeType = mime))
+                        }
                     }
                     "connect-request-declined" -> signalState = "Connection request declined"
                     "peer-offline" -> signalState = "That person is offline"
@@ -328,39 +373,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer); signaling.close(); callManagerRef[0]?.close() }
     }
     LaunchedEffect(selectedContact?.id) {
-        val peer = selectedContact
-        if (peer != null && activeCall == null) {
-            callManagerRef[0]?.close()
-            val manager = WebRtcCallManager(context, peer.id, false,
-                sendSignal = { type, to, payload -> signaling.sendSignal(type, to, payload) },
-                onState = { state -> mainHandler.post { signalState = state } },
-                onRemoteVideo = {},
-                onDataMessage = { raw -> mainHandler.post {
-                    runCatching { JSONObject(raw) }.getOrNull()?.let { packet ->
-                        if (packet.optString("type") == "text") {
-                            liveMessages.getOrPut(peer.id) { mutableStateListOf() }
-                                .add(ChatMessage(packet.optString("body"), false))
-                        }
-                    }
-                } },
-                onFileReceived = { name, mime, bytes -> mainHandler.post {
-                    liveMessages.getOrPut(peer.id) { mutableStateListOf() }
-                        .add(ChatMessage(
-                            if (mime.startsWith("audio/")) "Voice message" else name,
-                            false,
-                            if (mime.startsWith("image/")) bytes else null,
-                            if (mime.startsWith("audio/")) bytes else null
-                        ))
-                    if (selectedContact?.id != peer.id) NexaAlerts.post(context, "messages", peer.name,
-                        if (mime.startsWith("audio/")) "Voice message" else if (mime.startsWith("image/")) "Photo" else "Attachment")
-                } },
-                dataOnly = true
-            )
-            callManagerRef[0] = manager
-            manager.createOffer()
-        } else if (peer == null && activeCall == null) {
-            callManagerRef[0]?.close()
-            callManagerRef[0] = null
+        selectedContact?.let { peer ->
+            signaling.requestChatHistory(peer.id)
         }
     }
     LaunchedEffect(profileReady, serverUrl, profileName, profileAbout) {
@@ -496,12 +510,13 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
                         messages = liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() },
                         onSendFile = { name, mime, bytes ->
-                            if (callManagerRef[0]?.sendFile(name, mime, bytes) == true) {
-                                liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }
+                            val peerId = selectedContact!!.id
+                            if (signaling.sendChatAttachment(peerId, name, mime, bytes)) {
+                                liveMessages.getOrPut(peerId) { mutableStateListOf() }
                                     .add(ChatMessage(if (mime.startsWith("audio/")) "Voice message" else name, true,
                                         if (mime.startsWith("image/")) bytes else null,
-                                        if (mime.startsWith("audio/")) bytes else null))
-                            } else signalState = "Peer connection is not ready or file is too large"
+                                        if (mime.startsWith("audio/")) bytes else null, mimeType = mime))
+                            } else signalState = "Could not send attachment. Check connection, storage setup and 3 MB size limit."
                         },
                         onVoiceCall = { video ->
                             val required = if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
@@ -527,17 +542,12 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             }
                         },
                         onSend = { message ->
-                            val packet = JSONObject().put("type", "text").put("body", message).toString()
-                            if (callManagerRef[0]?.sendText(packet) == true) {
-                                liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }.add(ChatMessage(message, true))
-                            } else {
-                                signalState = "Peer connection is not ready. Try again."
-                            }
+                            val peerId = selectedContact!!.id
+                            if (signaling.sendChat(peerId, message)) {
+                                liveMessages.getOrPut(peerId) { mutableStateListOf() }.add(ChatMessage(message, true))
+                            } else signalState = "Message could not be sent. Check your connection."
                         },
-                        onBack = {
-                            liveMessages[selectedContact!!.id]?.clear()
-                            selectedContact = null
-                        }
+                        onBack = { selectedContact = null }
                     )
                 } else when (tab) {
                     "Connections" -> ConnectionsScreen(
