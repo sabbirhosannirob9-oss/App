@@ -143,11 +143,18 @@ private fun NexaConnectApp() {
                 if (selectedContact != null) {
                     ChatScreen(
                         contact = selectedContact!!, fg = fg, muted = secondary, panel = panel,
+                        messages = liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() },
+                        onSend = { message ->
+                            signaling.sendChat(selectedContact!!.id, message)
+                            liveMessages.getOrPut(selectedContact!!.id) { mutableStateListOf() }.add(ChatMessage(message, true))
+                        },
                         onBack = { selectedContact = null }
                     )
                 } else when (tab) {
                     "Connections" -> ConnectionsScreen(
-                        contacts = contacts, fg = fg, muted = secondary, panel = panel,
+                        contacts = contacts, requests = incomingRequests.toList(), fg = fg, muted = secondary, panel = panel,
+                        onAccept = { request -> signaling.respondConnection(request.first, true) },
+                        onReject = { request -> signaling.respondConnection(request.first, false); incomingRequests.remove(request) },
                         onOpen = { selectedContact = it },
                         onRemove = {
                             contacts = contacts.filterNot { c -> c.id == it.id }
@@ -164,6 +171,9 @@ private fun NexaConnectApp() {
                         dark = dark, fg = fg, muted = secondary, panel = panel,
                         onOnlineChange = { online = it },
                         onDarkChange = { dark = it },
+                        serverUrl = serverUrl, signalState = signalState,
+                        onServerUrlChange = { serverUrl = it; LocalProfile.saveServerUrl(context, it) },
+                        onDisconnect = { signaling.close(); signalState = "Offline" },
                         onSave = { name, about ->
                             LocalProfile.save(context, name, about)
                             profileName = name
@@ -173,7 +183,9 @@ private fun NexaConnectApp() {
                     )
                     else -> ActiveScreen(
                         name = profileName, online = online, fg = fg, muted = secondary,
-                        panel = panel, padding = padding,
+                        panel = panel, padding = padding, users = activeUsers.toList(),
+                        signalState = signalState,
+                        onConnect = { signaling.requestConnection(it.id) },
                         onOnlineChange = { online = it }
                     )
                 }
