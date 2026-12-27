@@ -2,6 +2,8 @@ package com.nexa.ai
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -46,6 +48,8 @@ private object LocalProfile {
     fun id(context: Context) = prefs(context).getString("id", "") ?: ""
     fun name(context: Context) = prefs(context).getString("name", "") ?: ""
     fun about(context: Context) = prefs(context).getString("about", "") ?: ""
+    fun serverUrl(context: Context) = prefs(context).getString("server_url", "") ?: ""
+    fun saveServerUrl(context: Context, url: String) { prefs(context).edit().putString("server_url", url.trim()).apply() }
     fun save(context: Context, name: String, about: String) {
         prefs(context).edit().putBoolean("ready", true)
             .putString("id", id(context).ifBlank { UUID.randomUUID().toString() })
@@ -88,7 +92,60 @@ private fun NexaConnectApp() {
     var tab by remember { mutableStateOf("Active") }
     var selectedContact by remember { mutableStateOf<Contact?>(null) }
     var contacts by remember { mutableStateOf(LocalProfile.contacts(context)) }
+    var serverUrl by remember { mutableStateOf(LocalProfile.serverUrl(context)) }
+    var signalState by remember { mutableStateOf("Not connected") }
+    val activeUsers = remember { mutableStateListOf<Contact>() }
+    val incomingRequests = remember { mutableStateListOf<Pair<String, Contact>>() }
+    val liveMessages = remember { mutableStateMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>() }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val signaling = remember {
+        SignalingClient(
+            onEvent = { event -> mainHandler.post {
+                when (event.optString("type")) {
+                    "presence-list" -> {
+                        activeUsers.clear()
+                        val users = event.optJSONArray("users") ?: JSONArray()
+                        for (i in 0 until users.length()) {
+                            val item = users.optJSONObject(i) ?: continue
+                            activeUsers.add(Contact(item.optString("id"), item.optString("name"), item.optString("about")))
+                        }
+                    }
+                    "incoming-connect-request" -> {
+                        val user = event.optJSONObject("user") ?: return@post
+                        incomingRequests.add(event.optString("requestId") to Contact(user.optString("id"), user.optString("name"), user.optString("about")))
+                    }
+                    "connection-established" -> {
+                        val user = event.optJSONObject("user") ?: return@post
+                        val contact = Contact(user.optString("id"), user.optString("name"), user.optString("about"))
+                        if (contacts.none { it.id == contact.id }) {
+                            contacts = contacts + contact
+                            LocalProfile.saveContacts(context, contacts)
+                        }
+                        incomingRequests.removeAll { it.second.id == contact.id }
+                    }
+                    "chat" -> {
+                        val from = event.optString("from")
+                        val payload = event.optJSONObject("payload") ?: return@post
+                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(ChatMessage(payload.optString("text"), false))
+                    }
+                    "connect-request-declined" -> signalState = "Connection request declined"
+                    "peer-offline" -> signalState = "That person is offline"
+                    "error" -> signalState = event.optString("code", "Signaling error")
+                }
+            } },
+            onState = { state -> mainHandler.post { signalState = state } }
+        )
+    }
     var onboardingStep by remember { mutableStateOf(0) }
+
+    DisposableEffect(signaling) { onDispose { signaling.close() } }
+    LaunchedEffect(profileReady, serverUrl, profileName, profileAbout) {
+        if (profileReady && serverUrl.isNotBlank()) {
+            LocalProfile.saveServerUrl(context, serverUrl)
+            signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout)
+        }
+    }
+    LaunchedEffect(online) { if (profileReady) signaling.setVisibility(online) }
 
     val bg = if (dark) Ink else Color(0xFFF3F6FA)
     val panel = if (dark) Panel else Color.White
