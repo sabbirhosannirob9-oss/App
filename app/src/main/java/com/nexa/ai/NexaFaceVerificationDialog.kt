@@ -285,7 +285,9 @@ internal fun NexaFaceVerificationDialog(
                                         val provider = providerFuture.get()
                                         cameraProvider = provider
                                         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-                                        val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()\n                                        imageCapture = capture\n                                        val analysis = ImageAnalysis.Builder()
+                                        val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                                        imageCapture = capture
+                                        val analysis = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                             .build().also { it.setAnalyzer(cameraExecutor, analyzer) }
                                         provider.unbindAll()
