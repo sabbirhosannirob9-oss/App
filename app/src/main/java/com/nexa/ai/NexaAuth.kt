@@ -212,6 +212,21 @@ object NexaAuth {
         }
     }
 
+    fun saveAutomaticLocationVerification(context: Context, countryCode: String, countryName: String) {
+        val token = accessToken(context)
+        val id = userId(context)
+        if (token.isBlank() || id.isBlank()) throw IOException("Sign in before location verification")
+        val body = JSONObject().put("country_code", countryCode.uppercase(Locale.ROOT))
+            .put("country_name", countryName).put("location_verified", true)
+        val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profiles?id=eq.$id")
+            .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "application/json").addHeader("Prefer", "return=minimal")
+            .patch(body.toString().toRequestBody(jsonType)).build()
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Could not save GPS verification (" + response.code + "): " + response.body?.string().orEmpty().take(160))
+        }
+    }
+
     fun verificationStatuses(context: Context): Map<String, String> {
         val token = accessToken(context)
         if (token.isBlank()) return emptyMap()
@@ -225,6 +240,16 @@ object NexaAuth {
                 val row = rows.optJSONObject(i) ?: continue
                 val type = row.optString("verification_type")
                 if (type.isNotBlank() && !latest.containsKey(type)) latest[type] = row.optString("status", "pending")
+            }
+            val profileReq = Request.Builder().url("$SUPABASE_URL/rest/v1/profiles?id=eq.$id&select=location_verified")
+                .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
+            client.newCall(profileReq).execute().use { profileResponse ->
+                if (profileResponse.isSuccessful) {
+                    val profileRows = JSONArray(profileResponse.body?.string().orEmpty())
+                    if (profileRows.length() > 0 && profileRows.optJSONObject(0)?.optBoolean("location_verified") == true) {
+                        latest["location"] = "approved"
+                    }
+                }
             }
             return latest
         }
