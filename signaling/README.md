@@ -1,15 +1,17 @@
 # Nexa Connect signaling deployment
 
-The signaling process keeps active profiles, connection state, and FCM device tokens in memory only. It does not persist chat text, images, voice messages, or call media.
+The signaling process keeps active profiles, connection state, and FCM device tokens in memory. Chat text, images, voice messages, and files are stored in Supabase for a maximum of 12 hours. Call signaling and call media are not stored.
 
 ## Deploy on Render
 
 1. Create a new Blueprint from this GitHub repository.
 2. Select the repository `sabbirhosannirob9-oss/App` and branch `main`.
 3. Render reads the root `render.yaml` and creates the `nexa-connect-signaling` web service.
-4. Set the environment variable `FCM_SERVICE_ACCOUNT_JSON` to the complete JSON contents of a Firebase service-account key. Keep this value in Render's secret environment settings only; never commit the service-account key.
-5. Deploy and wait for the service health check to pass.
-6. Copy the service URL and use `wss://YOUR-SERVICE.onrender.com/signal` as the app's signaling URL. The health endpoint is `https://YOUR-SERVICE.onrender.com/health`.
+4. Set `SUPABASE_SERVICE_ROLE_KEY` in Render to the Supabase project's service-role secret. Keep it only in Render's secret environment settings; never commit it or put it in the Android app.
+5. Run the updated `supabase/schema.sql` in the Supabase SQL Editor. It creates the private chat table and schedules deletion of expired messages every minute using `pg_cron`.
+6. Set `FCM_SERVICE_ACCOUNT_JSON` to the Firebase Admin SDK service-account JSON if push notifications are required. Keep it in Render secrets only.
+7. Deploy and wait for the service health check to pass. `/health` should report `chatStorageConfigured: true` and `chatRetentionHours: 12`.
+8. Copy the service URL and use `wss://YOUR-SERVICE.onrender.com/signal` as the app's signaling URL.
 
 ## Create the Firebase service-account key
 
@@ -22,6 +24,8 @@ The Android app uses `app/google-services.json`, which is the client configurati
 - The Android app registers its FCM token after its WebSocket profile registration.
 - The signaling server keeps the token in RAM only. It is lost when the server restarts; devices register again when they reconnect.
 - Push data contains notification type and generic sender information only; it does not contain chat text or media.
-- The server does not queue or store offline messages. A push notification cannot retrieve a message that was not delivered live.
+- Chat messages and attachment payloads are retained for 12 hours from creation. Supabase `pg_cron` removes expired rows every minute; the app also filters out expired rows when loading history.
+- Text and attachment messages are persisted before delivery, so a recipient can retrieve them from chat history after reconnecting, provided the SQL migration and Render secret are configured.
+- Call offers, ICE candidates, call media, and call history are not written to the chat table.
 - Reliable incoming-call acceptance while the app is force-stopped/background-restricted still requires Android foreground call handling and a live signaling session; FCM notification alone does not establish a WebRTC call.
 - The health response includes `pushConfigured: true` only when the Admin SDK credential loaded successfully.
