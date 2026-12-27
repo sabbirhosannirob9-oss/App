@@ -785,14 +785,19 @@ private fun ActiveScreen(
                 Icons.Default.Explore, fg, muted)
         }
         items(users.filter { it.name.contains(query, ignoreCase = true) }, key = { it.id }) { user ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(panel).padding(13.dp),
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(13.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
-                    Text(user.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                }
-                Column(Modifier.weight(1f).padding(start = 11.dp)) {
-                    Text(user.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(user.about.ifBlank { "Online now" }, color = Aqua, fontSize = 10.sp, maxLines = 1)
+                AvatarView(user.avatarUrl, user.name, 54.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(user.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                        Spacer(Modifier.width(7.dp))
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (user.presence == "online") Color(0xFF39D98A) else Color(0xFFE7B85C)))
+                        Text(if (user.presence == "online") "Active" else "Away", color = if (user.presence == "online") Color(0xFF39D98A) else Color(0xFFE7B85C), fontSize = 10.sp)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(listOf(user.gender.takeIf { it.isNotBlank() }, user.age.takeIf { it > 0 }?.let { "$it years" }).filterNotNull().joinToString(" • "),
+                        color = muted, fontSize = 11.sp)
                 }
                 Button(onClick = { onConnect(user) }, shape = RoundedCornerShape(13.dp),
                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) { Text("Connect", fontSize = 11.sp) }
