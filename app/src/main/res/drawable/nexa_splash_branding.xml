@@ -4,16 +4,11 @@
     android:height="800dp"
     android:viewportWidth="360"
     android:viewportHeight="800">
-    <!-- Quiet concentric halo; the central mark stays legible on small screens. -->
-    <path android:fillColor="#142B2458" android:pathData="M180,310m-124,0a124,124 0,1 0,248 0a124,124 0,1 0,-248 0"/>
-    <path android:fillColor="#182B2458" android:pathData="M180,310m-99,0a99,99 0,1 0,198 0a99,99 0,1 0,-198 0"/>
-    <path android:fillColor="#211A1237" android:pathData="M180,310m-78,0a78,78 0,1 0,156 0a78,78 0,1 0,-156 0"/>
-    <path android:fillColor="#F1EAFE" android:pathData="M119,249h122c13,0 23,10 23,23v70c0,13 -10,23 -23,23h-55l-45,31v-31h-22c-13,0 -23,-10 -23,-23v-70c0,-13 10,-23 23,-23z"/>
-    <path android:fillColor="#17102F" android:pathData="M129,263h102c9,0 16,7 16,16v56c0,9 -7,16 -16,16h-49l-20,14v-14h-33c-9,0 -16,-7 -16,-16v-56c0,-9 7,-16 16,-16z"/>
-    <path android:fillColor="#B98CFF" android:pathData="M139,280h17v61h-17z"/>
-    <path android:fillColor="#B98CFF" android:pathData="M156,280h18l45,46v-46h17v61h-18l-45,-46v46h-17z"/>
-    <path android:fillColor="#65E4D2" android:pathData="M253,233a8,8 0,1 0,0.1 0z"/>
-    <path android:fillColor="#65E4D2" android:pathData="M272,250a4,4 0,1 0,0.1 0z"/>
-    <path android:fillColor="#806EAA" android:pathData="M146,426h68v2h-68z"/>
-    <path android:fillColor="#5F6E8C" android:pathData="M162,441h36v2h-36z"/>
+    <!-- Deliberately tiny centered brand mark; no oversized illustration or wordmark. -->
+    <path android:fillColor="#F4F0FF"
+        android:pathData="M157,379h7l20,22v-22h7v42h-7l-20,-22v22h-7z" />
+    <path android:fillColor="#65E4D2"
+        android:pathData="M199,374a4,4 0,1 0,0.1 0z" />
+    <path android:fillColor="#B98CFF"
+        android:pathData="M195,383l-4,5 4,4 5,-5z" />
 </vector>
