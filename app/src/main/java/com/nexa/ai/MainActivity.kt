@@ -169,7 +169,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             verificationMessage = "Uploading private evidence…"
             Thread {
                 val result = runCatching {
-                    val evidenceBytes = compressAvatar(context, uri)
+                    val evidenceBytes = compressVerificationEvidence(context, uri)
                     val path = NexaAuth.uploadVerificationEvidence(context, evidenceBytes, "gender")
                     NexaAuth.submitVerificationRequest(context, "gender", path,
                         JSONObject().put("declaredGender", profileGender))
@@ -583,6 +583,24 @@ private fun compressAvatar(context: Context, uri: Uri): ByteArray {
     bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
     bitmap.recycle()
     return output.toByteArray()
+}
+
+private fun compressVerificationEvidence(context: Context, uri: Uri): ByteArray {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalArgumentException("Could not read verification image")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Invalid verification image")
+    var sample = 1
+    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalArgumentException("Could not decode verification image")
+    val output = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)
+    bitmap.recycle()
+    val bytes = output.toByteArray()
+    if (bytes.size > 5 * 1024 * 1024) throw IllegalArgumentException("Verification image must be under 5 MB")
+    return bytes
 }
 
 @Composable
