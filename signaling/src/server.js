@@ -1,19 +1,72 @@
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 
 const PORT = Number(process.env.PORT || 8787);
 const MAX_ROOM_SIZE = 2;
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const ROOM_RE = /^[A-Z0-9]{6,10}$/;
-const ALLOWED_TYPES = new Set(["offer", "answer", "ice", "bye"]);
+const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
+const ALLOWED_PEER_TYPES = new Set([
+  "register", "set-visibility", "profile-update", "list-users",
+  "connect-request", "connect-response", "offer", "answer", "ice", "bye"
+]);
 
-const rooms = new Map(); // In-memory only. Never write room contents to disk.
+const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
+const onlineUsers = new Map(); // userId -> { ws, profile, visible }
+const requests = new Map();    // requestId -> { from, to, createdAt }
+const connections = new Map(); // userId -> Set(peerId); RAM only.
 
 function send(ws, value) {
-  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value));
 }
-
+function sendUser(userId, value) {
+  const user = onlineUsers.get(userId);
+  if (user) send(user.ws, value);
+}
+function publicProfile(user) {
+  return { id: user.profile.id, name: user.profile.name, about: user.profile.about || "" };
+}
+function visibleUsers(exceptId = "") {
+  return [...onlineUsers.values()]
+    .filter(user => user.visible && user.profile.id !== exceptId)
+    .map(publicProfile);
+}
+function broadcastPresence() {
+  for (const [id, user] of onlineUsers) {
+    send(user.ws, { type: "presence-list", users: visibleUsers(id) });
+  }
+}
+function addConnection(a, b) {
+  if (!connections.has(a)) connections.set(a, new Set());
+  if (!connections.has(b)) connections.set(b, new Set());
+  connections.get(a).add(b);
+  connections.get(b).add(a);
+}
 function removePeer(ws) {
+  if (ws.userId) {
+    const id = ws.userId;
+    const current = onlineUsers.get(id);
+    if (current?.ws === ws) {
+      onlineUsers.delete(id);
+      for (const [requestId, request] of requests) {
+        if (request.from === id || request.to === id) {
+          requests.delete(requestId);
+          const other = request.from === id ? request.to : request.from;
+          sendUser(other, { type: "connect-request-cancelled", requestId });
+        }
+      }
+      const peers = [...(connections.get(id) || [])];
+      connections.delete(id);
+      for (const peerId of peers) {
+        connections.get(peerId)?.delete(id);
+        sendUser(peerId, { type: "connection-ended", userId: id });
+      }
+      broadcastPresence();
+    }
+    ws.userId = undefined;
+  }
+
   const roomId = ws.roomId;
   if (!roomId) return;
   const room = rooms.get(roomId);
@@ -25,10 +78,111 @@ function removePeer(ws) {
   ws.roomId = undefined;
 }
 
+function handlePeerMessage(ws, data) {
+  if (data.type === "register") {
+    if (ws.userId) return send(ws, { type: "error", code: "ALREADY_REGISTERED" });
+    const id = String(data.profile?.id || "").trim();
+    const name = String(data.profile?.name || "").trim().slice(0, 32);
+    const about = String(data.profile?.about || "").trim().slice(0, 100);
+    if (!/^[a-zA-Z0-9-]{12,64}$/.test(id) || !name) {
+      return send(ws, { type: "error", code: "INVALID_PROFILE" });
+    }
+    const old = onlineUsers.get(id);
+    if (old && old.ws !== ws) {
+      send(old.ws, { type: "session-replaced" });
+      old.ws.close(4001, "Profile connected elsewhere");
+    }
+    ws.userId = id;
+    onlineUsers.set(id, { ws, profile: { id, name, about }, visible: true });
+    send(ws, { type: "registered", profile: { id, name, about }, online: true });
+    send(ws, { type: "presence-list", users: visibleUsers(id) });
+    broadcastPresence();
+    return;
+  }
+
+  if (!ws.userId) return send(ws, { type: "error", code: "REGISTER_FIRST" });
+  const self = onlineUsers.get(ws.userId);
+  if (!self) return send(ws, { type: "error", code: "SESSION_EXPIRED" });
+
+  if (data.type === "set-visibility") {
+    self.visible = data.online === true;
+    send(ws, { type: "visibility-updated", online: self.visible });
+    broadcastPresence();
+    return;
+  }
+
+  if (data.type === "profile-update") {
+    const name = String(data.profile?.name || "").trim().slice(0, 32);
+    if (!name) return send(ws, { type: "error", code: "INVALID_PROFILE" });
+    self.profile.name = name;
+    self.profile.about = String(data.profile?.about || "").trim().slice(0, 100);
+    broadcastPresence();
+    return send(ws, { type: "profile-updated" });
+  }
+
+  if (data.type === "list-users") {
+    return send(ws, { type: "presence-list", users: visibleUsers(ws.userId) });
+  }
+
+  if (data.type === "connect-request") {
+    const to = String(data.to || "");
+    const target = onlineUsers.get(to);
+    if (!target || !target.visible || to === ws.userId) {
+      return send(ws, { type: "connect-request-failed", to, reason: "USER_UNAVAILABLE" });
+    }
+    const alreadyConnected = connections.get(ws.userId)?.has(to);
+    if (alreadyConnected) return send(ws, { type: "connection-established", user: publicProfile(target) });
+    const duplicate = [...requests.values()].find(r => r.from === ws.userId && r.to === to);
+    if (duplicate) return send(ws, { type: "connect-request-sent", requestId: duplicate.id, to });
+    const requestId = randomUUID();
+    requests.set(requestId, { id: requestId, from: ws.userId, to, createdAt: Date.now() });
+    send(target.ws, { type: "incoming-connect-request", requestId, user: publicProfile(self) });
+    return send(ws, { type: "connect-request-sent", requestId, to });
+  }
+
+  if (data.type === "connect-response") {
+    const requestId = String(data.requestId || "");
+    const request = requests.get(requestId);
+    if (!request || request.to !== ws.userId) {
+      return send(ws, { type: "error", code: "REQUEST_NOT_FOUND" });
+    }
+    requests.delete(requestId);
+    const requester = onlineUsers.get(request.from);
+    if (data.accept === true && requester) {
+      addConnection(request.from, ws.userId);
+      send(ws, { type: "connection-established", user: publicProfile(requester) });
+      send(requester.ws, { type: "connection-established", user: publicProfile(self) });
+    } else {
+      send(ws, { type: "connect-request-declined", requestId });
+      sendUser(request.from, { type: "connect-request-declined", requestId, userId: ws.userId });
+    }
+    return;
+  }
+
+  if (["offer", "answer", "ice", "bye"].includes(data.type)) {
+    const to = String(data.to || "");
+    if (!connections.get(ws.userId)?.has(to)) {
+      return send(ws, { type: "error", code: "NOT_CONNECTED" });
+    }
+    const target = onlineUsers.get(to);
+    if (!target) return send(ws, { type: "peer-offline", userId: to });
+    send(target.ws, { type: data.type, from: ws.userId, payload: data.payload ?? null });
+    if (data.type === "bye") {
+      connections.get(ws.userId)?.delete(to);
+      connections.get(to)?.delete(ws.userId);
+    }
+    return;
+  }
+}
+
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(JSON.stringify({ ok: true, service: "ephemeral-signaling", rooms: rooms.size }));
+    res.end(JSON.stringify({
+      ok: true, service: "ephemeral-signaling",
+      online: [...onlineUsers.values()].filter(user => user.visible).length,
+      rooms: rooms.size
+    }));
     return;
   }
   res.writeHead(404);
@@ -68,6 +222,9 @@ wss.on("connection", ws => {
       send(ws, { type: "error", code: "BAD_JSON" });
       return;
     }
+    if (!data || typeof data.type !== "string") return send(ws, { type: "error", code: "BAD_MESSAGE" });
+
+    if (ALLOWED_PEER_TYPES.has(data.type)) return handlePeerMessage(ws, data);
 
     if (data.type === "join") {
       if (ws.roomId) return send(ws, { type: "error", code: "ALREADY_JOINED" });
@@ -85,8 +242,8 @@ wss.on("connection", ws => {
       return;
     }
 
-    if (!ws.roomId) return send(ws, { type: "error", code: "JOIN_FIRST" });
-    if (!ALLOWED_TYPES.has(data.type)) return send(ws, { type: "error", code: "UNSUPPORTED_TYPE" });
+    if (!ws.roomId) return send(ws, { type: "error", code: "UNSUPPORTED_TYPE" });
+    if (!ALLOWED_ROOM_TYPES.has(data.type)) return send(ws, { type: "error", code: "UNSUPPORTED_TYPE" });
     const room = rooms.get(ws.roomId);
     if (!room) return removePeer(ws);
     for (const peer of room) {
