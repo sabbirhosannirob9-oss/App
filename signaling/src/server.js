@@ -1,5 +1,5 @@
 import http from "node:http";
-import { randomUUID, createHmac } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
@@ -10,15 +10,11 @@ const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const TURN_URLS = String(process.env.TURN_URLS || "").split(",").map(value => value.trim()).filter(Boolean);
-const TURN_SHARED_SECRET = String(process.env.TURN_SHARED_SECRET || "");
-const TURN_CREDENTIAL_TTL_SECONDS = Math.max(900, Math.min(86400, Number(process.env.TURN_CREDENTIAL_TTL_SECONDS || 3600)));
 const AWAY_DISCOVER_GRACE_MS = 2 * 60 * 1000;
 const ROOM_RE = /^[A-Z0-9]{6,10}$/;
-const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
-  "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing", "call-state", "offer", "answer", "ice", "bye"
+  "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing"
 ]);
 
 const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
@@ -97,19 +93,6 @@ async function pushUser(userId, data) {
   }
 }
 
-function buildIceServers(userId) {
-  const servers = [
-    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
-  ];
-  if (TURN_URLS.length && TURN_SHARED_SECRET) {
-    const expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL_SECONDS;
-    const username = expiresAt + ":" + String(userId).slice(0, 64);
-    const credential = createHmac("sha1", TURN_SHARED_SECRET).update(username).digest("base64");
-    servers.push({ urls: TURN_URLS, username, credential });
-  }
-  return servers;
-}
-
 function send(ws, value) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value));
 }
@@ -184,7 +167,7 @@ async function handlePeerMessage(ws, data) {
     }
     ws.userId = id;
     onlineUsers.set(id, { ws, profile: { id, name, about }, status: "online", awaySince: 0 });
-    send(ws, { type: "registered", profile: { id, name, about }, status: "online", iceServers: buildIceServers(id), turnConfigured: TURN_URLS.length > 0 && Boolean(TURN_SHARED_SECRET) });
+    send(ws, { type: "registered", profile: { id, name, about }, status: "online" });
     send(ws, { type: "presence-list", users: visibleUsers(id) });
     broadcastPresence();
     return;
@@ -328,7 +311,7 @@ async function handlePeerMessage(ws, data) {
     }
     return;
   }
-  if (["typing", "call-state", "offer", "answer", "ice", "bye"].includes(data.type)) {
+  if (["typing"].includes(data.type)) {
     const to = String(data.to || "");
     if (!connections.get(ws.userId)?.has(to)) {
       return send(ws, { type: "error", code: "NOT_CONNECTED" });
@@ -337,7 +320,6 @@ async function handlePeerMessage(ws, data) {
     if (!target) return send(ws, { type: "peer-offline", userId: to });
     send(target.ws, { type: data.type, from: ws.userId, payload: data.payload ?? null });
     if (data.type === "chat") void pushUser(to, { kind: "message", title: "New message", body: `Message from ${self.profile.name}` });
-    if (data.type === "call-state") void pushUser(to, { kind: "call", title: "Incoming call", body: `${self.profile.name} is calling you` });
     return;
   }
 }
@@ -352,8 +334,6 @@ const server = http.createServer((req, res) => {
       pushConfigured: Boolean(firebaseMessaging),
       chatStorageConfigured: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
       chatRetentionHours: 12,
-      turnConfigured: TURN_URLS.length > 0 && Boolean(TURN_SHARED_SECRET),
-      turnUrlsConfigured: TURN_URLS.length
     }));
     return;
   }
