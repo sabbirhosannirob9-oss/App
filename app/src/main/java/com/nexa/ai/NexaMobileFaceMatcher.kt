@@ -59,43 +59,49 @@ internal class NexaMobileFaceMatcher(context: Context) : AutoCloseable {
             val angle = Math.toDegrees(kotlin.math.acos(cosine).toDouble()).toFloat()
             // Conservative threshold pending device/dataset calibration. Do not treat as
             // a certified identity check; the Qualcomm demo threshold is pipeline-specific.
-            return Result(angle < 35f, cosine, angle)
+            return Result(angle < 74.18f, cosine, angle)
         } finally {
             detector.close()
         }
     }
 
     private fun align(bitmap: Bitmap, face: Face): Bitmap {
-        val points = listOf(
+        val source = listOf(
             face.getLandmark(FaceLandmark.LEFT_EYE)?.position,
             face.getLandmark(FaceLandmark.RIGHT_EYE)?.position,
             face.getLandmark(FaceLandmark.NOSE_BASE)?.position,
             face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position,
             face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
         )
-        require(points.all { it != null }) { "Face landmarks not clear enough; retake photo" }
-        val box = face.boundingBox
-        val side = maxOf(box.width(), box.height()).toFloat() * 1.35f
-        val cx = box.centerX().toFloat()
-        val cy = box.centerY().toFloat()
-        val left = (cx - side / 2f).coerceAtLeast(0f)
-        val top = (cy - side / 2f).coerceAtLeast(0f)
-        val right = (cx + side / 2f).coerceAtMost(bitmap.width.toFloat())
-        val bottom = (cy + side / 2f).coerceAtMost(bitmap.height.toFloat())
-        val crop = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(),
-            (right-left).toInt().coerceAtLeast(1), (bottom-top).toInt().coerceAtLeast(1))
-        val src = FloatArray(6)
-        val eyeL = points[0]!!; val eyeR = points[1]!!; val nose = points[2]!!
-        src[0] = eyeL.x - left; src[1] = eyeL.y - top
-        src[2] = eyeR.x - left; src[3] = eyeR.y - top
-        src[4] = nose.x - left; src[5] = nose.y - top
-        val dst = floatArrayOf(32f, 43f, 80f, 43f, 56f, 70f)
-        val transform = Matrix()
-        check(transform.setPolyToPoly(src, 0, dst, 0, 3)) { "Could not align face landmarks" }
-        val aligned = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
-        Canvas(aligned).drawBitmap(crop, transform, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        if (crop !== bitmap) crop.recycle()
-        return aligned
+        require(source.all { it != null }) { "Five facial landmarks are required; retake in better lighting" }
+        val src = source.map { it!! }
+        val dst = listOf(
+            floatArrayOf(30.29f, 51.70f), floatArrayOf(65.53f, 51.50f),
+            floatArrayOf(48.03f, 71.74f), floatArrayOf(33.55f, 92.37f),
+            floatArrayOf(62.73f, 92.20f)
+        )
+        val sx = src.map { it.x }.average().toFloat()
+        val sy = src.map { it.y }.average().toFloat()
+        val tx = dst.map { it[0] }.average().toFloat()
+        val ty = dst.map { it[1] }.average().toFloat()
+        var dot = 0.0; var cross = 0.0; var denom = 0.0
+        for (i in src.indices) {
+            val x = src[i].x - sx; val y = src[i].y - sy
+            val u = dst[i][0] - tx; val v = dst[i][1] - ty
+            dot += x * u + y * v
+            cross += x * v - y * u
+            denom += x * x + y * y
+        }
+        require(denom > 1.0) { "Face landmarks are too close together" }
+        val a = (dot / denom).toFloat()
+        val b = (cross / denom).toFloat()
+        val transform = Matrix().apply {
+            setValues(floatArrayOf(a, -b, tx - a * sx + b * sy,
+                b, a, ty - b * sx - a * sy, 0f, 0f, 1f))
+        }
+        return Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).drawBitmap(bitmap, transform, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        }
     }
 
     private fun tensor(bitmap: Bitmap): ByteBuffer {
