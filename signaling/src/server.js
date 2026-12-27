@@ -276,8 +276,8 @@ async function handlePeerMessage(ws, data) {
     const peerId = String(data.with || "");
     if (!connections.get(ws.userId)?.has(peerId)) return send(ws, { type: "error", code: "NOT_CONNECTED" });
     try {
-      const messages = await loadChatHistory(ws.userId, peerId);
       const readRows = await markChatRead(ws.userId, peerId);
+      const messages = await loadChatHistory(ws.userId, peerId);
       if (readRows.length) sendUser(peerId, { type: "chat-read", ids: readRows.map(row => row.id), by: ws.userId });
       send(ws, { type: "chat-history", with: peerId, messages: messages.map(row => ({ ...row, status: row.status || "sent" })) });
     } catch (error) {
