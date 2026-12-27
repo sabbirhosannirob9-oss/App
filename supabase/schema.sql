@@ -15,6 +15,12 @@ alter table public.profiles add column if not exists avatar_url text not null de
 alter table public.profiles add column if not exists gender text not null default '';
 alter table public.profiles add column if not exists age integer not null default 18;
 alter table public.profiles add column if not exists is_discoverable boolean not null default true;
+alter table public.profiles add column if not exists gender_verified boolean not null default false;
+alter table public.profiles add column if not exists location_verified boolean not null default false;
+
+-- Verification flags are moderator-controlled; ordinary users cannot set them.
+revoke update on public.profiles from authenticated;
+grant update (display_name, about, avatar_url, gender, age, is_discoverable) on public.profiles to authenticated;
 
 alter table public.profiles enable row level security;
 
