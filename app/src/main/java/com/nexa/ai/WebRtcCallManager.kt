@@ -125,7 +125,7 @@ class WebRtcCallManager(
             override fun onCreateSuccess(desc: SessionDescription) {
                 peer.setLocalDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        sendSignal("offer", peerId, org.json.JSONObject().put("type", desc.type.canonicalForm()).put("sdp", desc.description))
+                        sendSignal("offer", peerId, org.json.JSONObject().put("type", desc.type.canonicalForm()).put("sdp", desc.description).put("mode", if (videoEnabled) "video" else "voice"))
                     }
                     override fun onSetFailure(error: String) { onState("Offer failed: $error") }
                     override fun onCreateSuccess(desc: SessionDescription) {}
