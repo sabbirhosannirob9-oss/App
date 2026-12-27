@@ -148,7 +148,7 @@ internal fun NexaFaceVerificationDialog(
                             Text("Reference photo ready", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Text("Kept in memory for this session only", color = Color(0xFF9AAAC0), fontSize = 10.sp)
                         }
-                        TextButton(onClick = { referenceBitmap = null; stage = "reference"; faceState = NexaFaceLivenessAnalyzer.State() }) {
+                        TextButton(onClick = { referenceBitmap = null; stage = "reference"; faceState = NexaFaceLivenessAnalyzer.State(); savedVerificationStatus = "not_started"; context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit().remove("face_liveness_status").remove("face_liveness_checked_at").putString("face_verification_status", "not_started").putLong("face_verification_updated_at", System.currentTimeMillis()).apply() }) {
                             Text("Change", color = FaceViolet)
                         }
                     }
