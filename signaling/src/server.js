@@ -274,11 +274,9 @@ async function handlePeerMessage(ws, data) {
         event.status = "delivered";
         send(recipient.ws, event);
         send(ws, { type: "chat-delivered", id: row.id, to });
-      } else {
-        void pushUser(to, { kind: "message", title: "New message", body: "Message from " + self.profile.name });
       }
       send(ws, { type: "chat-sent", id: row.id, to, payload: row.payload, createdAt: row.created_at, expiresAt: row.expires_at, status: event.status });
-      void pushUser(to, { kind: "message", title: "New message", body: "Message from " + self.profile.name });
+      if (!recipient) void pushUser(to, { kind: "message", title: "New message", body: "Message from " + self.profile.name });
     } catch (error) {
       console.error("Chat persistence failed:", error.message);
       send(ws, { type: "error", code: error.message.startsWith("CHAT_STORAGE_NOT_CONFIGURED") ? "CHAT_STORAGE_NOT_CONFIGURED" : "CHAT_SEND_FAILED" });
@@ -371,19 +369,6 @@ wss.on("connection", ws => {
   ws.on("error", () => removePeer(ws));
 });
 
-const presenceSweep = setInterval(() => {
-  let changed = false;
-  const now = Date.now();
-  for (const user of onlineUsers.values()) {
-    if (user.status === "away" && user.awaySince && now - user.awaySince >= AWAY_DISCOVER_GRACE_MS && !user.discoverExpired) {
-      user.discoverExpired = true;
-      changed = true;
-    }
-  }
-  if (changed) broadcastPresence();
-}, 5000);
-presenceSweep.unref();
-
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
@@ -399,7 +384,6 @@ server.listen(PORT, "0.0.0.0", () => {
 
 function shutdown() {
   clearInterval(heartbeat);
-  clearInterval(presenceSweep);
   for (const ws of wss.clients) ws.close(1001, "Server shutting down");
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 5000).unref();
