@@ -10,7 +10,7 @@ const MAX_MESSAGE_BYTES = 64 * 1024;
 const ROOM_RE = /^[A-Z0-9]{6,10}$/;
 const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
 const ALLOWED_PEER_TYPES = new Set([
-  "register", "set-visibility", "profile-update", "list-users",
+  "register", "push-token", "set-visibility", "profile-update", "list-users",
   "connect-request", "connect-response", "sync-connections", "chat", "typing", "call-state", "offer", "answer", "ice", "bye"
 ]);
 
