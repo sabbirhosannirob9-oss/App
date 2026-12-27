@@ -520,6 +520,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             cameraOn = !cameraOn
                             callManagerRef[0]?.setCameraEnabled(cameraOn)
                         },
+                        onFlipCamera = { callManagerRef[0]?.switchCamera() },
                         onEnd = {
                             NexaAlerts.stopCallTone()
                             activeCall?.let { signaling.sendSignal("bye", it.id) }
