@@ -51,7 +51,7 @@ test("two peers join a room and exchange ephemeral offer/answer/ICE", async () =
     assert.deepEqual(await peerJoined, { type: "peer-joined" });
     const offer = { sdp: "temporary-test-offer" };
     a.send(JSON.stringify({ type: "offer", payload: offer }));
-    assert.deepEqual(await next(b), { type: "offer", payload: offer });
+    assert.deepEqual(await next(b, "offer"), { type: "offer", payload: offer });
   } finally {
     sockets.forEach(ws => ws.terminate());
     child.kill("SIGTERM");
