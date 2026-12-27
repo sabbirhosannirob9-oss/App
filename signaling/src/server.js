@@ -1,6 +1,8 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getMessaging } from "firebase-admin/messaging";
 
 const PORT = Number(process.env.PORT || 8787);
 const MAX_ROOM_SIZE = 2;
@@ -16,6 +18,31 @@ const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
 const onlineUsers = new Map(); // userId -> { ws, profile, visible }
 const requests = new Map();    // requestId -> { from, to, createdAt }
 const connections = new Map(); // userId -> Set(peerId); RAM only.
+const pushTokens = new Map(); // userId -> FCM token; RAM only.
+let firebaseMessaging = null;
+try {
+  const rawCredentials = process.env.FCM_SERVICE_ACCOUNT_JSON;
+  if (rawCredentials) {
+    const serviceAccount = JSON.parse(rawCredentials);
+    const app = getApps()[0] || initializeApp({ credential: cert(serviceAccount) });
+    firebaseMessaging = getMessaging(app);
+  }
+} catch (error) {
+  console.error("FCM initialization failed:", error.message);
+}
+
+async function pushUser(userId, data) {
+  const token = pushTokens.get(userId);
+  if (!token || !firebaseMessaging) return false;
+  try {
+    await firebaseMessaging.send({ token, data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])), android: { priority: "high" } });
+    return true;
+  } catch (error) {
+    if (["messaging/registration-token-not-registered", "messaging/invalid-registration-token"].includes(error.code)) pushTokens.delete(userId);
+    console.error("FCM delivery failed:", error.code || error.message);
+    return false;
+  }
+}
 
 function send(ws, value) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(value));
@@ -104,6 +131,13 @@ function handlePeerMessage(ws, data) {
   const self = onlineUsers.get(ws.userId);
   if (!self) return send(ws, { type: "error", code: "SESSION_EXPIRED" });
 
+  if (data.type === "push-token") {
+    const token = String(data.token || "").trim();
+    if (token.length < 40 || token.length > 4096) return send(ws, { type: "error", code: "INVALID_PUSH_TOKEN" });
+    pushTokens.set(ws.userId, token);
+    return send(ws, { type: "push-token-saved" });
+  }
+
   if (data.type === "set-visibility") {
     self.visible = data.online === true;
     send(ws, { type: "visibility-updated", online: self.visible });
@@ -147,6 +181,7 @@ function handlePeerMessage(ws, data) {
     const requestId = randomUUID();
     requests.set(requestId, { id: requestId, from: ws.userId, to, createdAt: Date.now() });
     send(target.ws, { type: "incoming-connect-request", requestId, user: publicProfile(self) });
+    void pushUser(to, { kind: "connection", title: "Connection request", body: `${self.profile.name} wants to connect` });
     return send(ws, { type: "connect-request-sent", requestId, to });
   }
 
@@ -177,6 +212,8 @@ function handlePeerMessage(ws, data) {
     const target = onlineUsers.get(to);
     if (!target) return send(ws, { type: "peer-offline", userId: to });
     send(target.ws, { type: data.type, from: ws.userId, payload: data.payload ?? null });
+    if (data.type === "chat") void pushUser(to, { kind: "message", title: "New message", body: `Message from ${self.profile.name}` });
+    if (data.type === "call-state") void pushUser(to, { kind: "call", title: "Incoming call", body: `${self.profile.name} is calling you` });
     return;
   }
 }
@@ -187,7 +224,8 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({
       ok: true, service: "ephemeral-signaling",
       online: [...onlineUsers.values()].filter(user => user.visible).length,
-      rooms: rooms.size
+      rooms: rooms.size,
+      pushConfigured: Boolean(firebaseMessaging)
     }));
     return;
   }
