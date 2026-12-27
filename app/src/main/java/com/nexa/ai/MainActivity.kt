@@ -105,14 +105,14 @@ private object LocalProfile {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { i ->
                 val item = array.optJSONObject(i) ?: return@mapNotNull null
-                Contact(item.optString("id"), item.optString("name"), item.optString("about"))
+                Contact(item.optString("id"), item.optString("name"), item.optString("about"), gender = item.optString("gender"), age = item.optInt("age"))
             }
         }.getOrDefault(emptyList())
     }
     fun saveContacts(context: Context, contacts: List<Contact>) {
         val array = JSONArray()
         contacts.forEach { c ->
-            array.put(JSONObject().put("id", c.id).put("name", c.name).put("about", c.about))
+            array.put(JSONObject().put("id", c.id).put("name", c.name).put("about", c.about).put("gender", c.gender).put("age", c.age))
         }
         prefs(context).edit().putString("contacts", array.toString()).apply()
     }
