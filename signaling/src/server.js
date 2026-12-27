@@ -383,7 +383,8 @@ const server = http.createServer(async (req, res) => {
       pushConfigured: Boolean(firebaseMessaging),
       chatStorageConfigured: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
       chatRetentionHours: 12,
-      translationConfigured: Boolean(LIBRETRANSLATE_URL),\n      translationProvider: "LibreTranslate",
+      translationConfigured: Boolean(LIBRETRANSLATE_URL),
+      translationProvider: "LibreTranslate",
     }));
     return;
   }
@@ -399,7 +400,9 @@ const wss = new WebSocketServer({
 
 server.on("upgrade", async (req, socket, head) => {
   if (req.url !== "/signal") {
-    socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+    socket.write("HTTP/1.1 404 Not Found\r
+\r
+");
     socket.destroy();
     return;
   }
@@ -411,7 +414,10 @@ server.on("upgrade", async (req, socket, head) => {
     const authorization = String(req.headers.authorization || "");
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
     if (!token || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.write("HTTP/1.1 401 Unauthorized\r
+Connection: close\r
+\r
+");
       socket.destroy();
       return;
     }
@@ -426,7 +432,10 @@ server.on("upgrade", async (req, socket, head) => {
         throw new Error("Invalid authenticated user id");
       }
     } catch {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.write("HTTP/1.1 401 Unauthorized\r
+Connection: close\r
+\r
+");
       socket.destroy();
       return;
     }
