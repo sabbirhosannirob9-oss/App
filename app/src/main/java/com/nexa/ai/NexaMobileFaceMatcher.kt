@@ -84,9 +84,18 @@ internal class NexaMobileFaceMatcher(context: Context) : AutoCloseable {
         val bottom = (cy + side / 2f).coerceAtMost(bitmap.height.toFloat())
         val crop = Bitmap.createBitmap(bitmap, left.toInt(), top.toInt(),
             (right-left).toInt().coerceAtLeast(1), (bottom-top).toInt().coerceAtLeast(1))
-        val resized = Bitmap.createScaledBitmap(crop, 112, 112, true)
+        val src = FloatArray(6)
+        val eyeL = points[0]!!; val eyeR = points[1]!!; val nose = points[2]!!
+        src[0] = eyeL.x - left; src[1] = eyeL.y - top
+        src[2] = eyeR.x - left; src[3] = eyeR.y - top
+        src[4] = nose.x - left; src[5] = nose.y - top
+        val dst = floatArrayOf(32f, 43f, 80f, 43f, 56f, 70f)
+        val transform = Matrix()
+        check(transform.setPolyToPoly(src, 0, dst, 0, 3)) { "Could not align face landmarks" }
+        val aligned = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
+        Canvas(aligned).drawBitmap(crop, transform, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         if (crop !== bitmap) crop.recycle()
-        return resized
+        return aligned
     }
 
     private fun tensor(bitmap: Bitmap): ByteBuffer {
