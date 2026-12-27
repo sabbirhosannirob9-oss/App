@@ -122,6 +122,12 @@ internal fun NexaFaceVerificationDialog(
         if (!granted) resultMessage = "Camera permission is required for the live check."
     }
 
+    LaunchedEffect(stage, cameraGranted) {
+        if (stage == "camera" && !cameraGranted) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             cameraProvider?.unbindAll()
@@ -173,17 +179,20 @@ internal fun NexaFaceVerificationDialog(
                         Text("Choose reference photo")
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         androidx.compose.foundation.Image(
                             referenceBitmap!!.asImageBitmap(), null,
-                            Modifier.size(58.dp).clip(RoundedCornerShape(13.dp))
+                            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp)),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
                         )
-                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text("Reference photo ready", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                            Text("Kept in memory for this session only", color = Color(0xFF9AAAC0), fontSize = 10.sp)
-                        }
-                        TextButton(onClick = { referenceBitmap = null; stage = "reference"; faceState = NexaFaceLivenessAnalyzer.State(); savedVerificationStatus = "not_started"; context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit().remove("face_liveness_status").remove("face_liveness_checked_at").putString("face_verification_status", "not_started").putLong("face_verification_updated_at", System.currentTimeMillis()).apply() }) {
-                            Text("Change", color = FaceViolet)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(start = 2.dp)) {
+                                Text("Reference photo ready", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text("Preview stays visible during the live check", color = Color(0xFF9AAAC0), fontSize = 10.sp)
+                            }
+                            TextButton(onClick = { referenceBitmap = null; stage = "reference"; faceState = NexaFaceLivenessAnalyzer.State(); savedVerificationStatus = "not_started"; context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit().remove("face_liveness_status").remove("face_liveness_checked_at").putString("face_verification_status", "not_started").putLong("face_verification_updated_at", System.currentTimeMillis()).apply() }) {
+                                Text("Change", color = FaceViolet)
+                            }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -292,7 +301,7 @@ internal fun NexaFaceVerificationDialog(
                                             .build().also { it.setAnalyzer(cameraExecutor, analyzer) }
                                         provider.unbindAll()
                                         provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis, capture)
-                                    }.onFailure { resultMessage = "Camera could not start. Check camera availability." }
+                                    }.onFailure { error -> resultMessage = "Camera could not start: ${error.message ?: "check camera permission and front camera"}" }
                                 }, ContextCompat.getMainExecutor(ctx))
                                 previewView
                             }
