@@ -1,5 +1,6 @@
 package com.nexa.ai
 
+import android.util.Base64
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -10,8 +11,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Ephemeral WebSocket signaling transport. It relays live events only;
- * it never writes messages or media to disk or a database.
+ * WebSocket transport for presence, calls and 12-hour server-retained chat.
  */
 class SignalingClient(
     private val onEvent: (JSONObject) -> Unit,
@@ -89,9 +89,23 @@ class SignalingClient(
         send(JSONObject().put("type", "connect-response")
             .put("requestId", requestId).put("accept", accept))
     }
-    fun sendChat(userId: String, text: String) {
-        send(JSONObject().put("type", "chat").put("to", userId)
+    fun sendChat(userId: String, text: String): Boolean {
+        return send(JSONObject().put("type", "chat").put("to", userId)
             .put("payload", JSONObject().put("text", text)))
+    }
+
+    fun sendChatAttachment(userId: String, name: String, mime: String, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > 3 * 1024 * 1024) return false
+        val attachment = JSONObject()
+            .put("name", name.take(120))
+            .put("mime", mime.take(120))
+            .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+        return send(JSONObject().put("type", "chat").put("to", userId)
+            .put("payload", JSONObject().put("attachment", attachment)))
+    }
+
+    fun requestChatHistory(userId: String): Boolean {
+        return send(JSONObject().put("type", "chat-history").put("with", userId))
     }
     fun sendSignal(type: String, userId: String, payload: JSONObject = JSONObject()) {
         send(JSONObject().put("type", type).put("to", userId).put("payload", payload))
