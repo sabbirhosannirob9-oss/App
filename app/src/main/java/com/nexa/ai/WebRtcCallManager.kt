@@ -29,6 +29,8 @@ class WebRtcCallManager(
     private val audioTrack: AudioTrack
     private var videoTrack: VideoTrack? = null
     private var cameraCapturer: VideoCapturer? = null
+    private var cameraEnumerator: CameraEnumerator? = null
+    @Volatile private var currentCameraName: String? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var localRenderer: SurfaceViewRenderer? = null
     private var remoteRenderer: SurfaceViewRenderer? = null
@@ -164,12 +166,14 @@ class WebRtcCallManager(
     private fun startCamera() {
         val enumerator: CameraEnumerator = if (Camera2Enumerator.isSupported(appContext))
             Camera2Enumerator(appContext) else Camera1Enumerator(true)
+        cameraEnumerator = enumerator
         val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
             ?: enumerator.deviceNames.firstOrNull()
         if (cameraName.isNullOrBlank()) {
             onState("Camera unavailable")
             return
         }
+        currentCameraName = cameraName
         cameraCapturer = enumerator.createCapturer(cameraName, null)
         val capturer = cameraCapturer ?: return
         surfaceHelper = SurfaceTextureHelper.create("NexaCameraThread", egl.eglBaseContext)
@@ -267,6 +271,26 @@ class WebRtcCallManager(
     private fun flushPendingIce() {
         pendingIce.toList().forEach { peer.addIceCandidate(it) }
         pendingIce.clear()
+    }
+
+    fun switchCamera() {
+        val capturer = cameraCapturer as? CameraVideoCapturer ?: run { onState("Camera switching unavailable"); return }
+        val enumerator = cameraEnumerator ?: return
+        val current = currentCameraName
+        val currentIsFront = current?.let { enumerator.isFrontFacing(it) } == true
+        val next = enumerator.deviceNames.firstOrNull { name ->
+            name != current && if (currentIsFront) enumerator.isBackFacing(name) else enumerator.isFrontFacing(name)
+        } ?: enumerator.deviceNames.firstOrNull { it != current }
+        if (next == null) { onState("Only one camera is available"); return }
+        capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFrontCamera: Boolean) {
+                currentCameraName = next
+                onState(if (isFrontCamera) "Front camera" else "Back camera")
+            }
+            override fun onCameraSwitchError(errorDescription: String) {
+                onState("Camera switch failed")
+            }
+        })
     }
 
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack.setEnabled(enabled) }
