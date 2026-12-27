@@ -1,0 +1,31 @@
+name: Generate Nexa Audio Assets
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/generate_nexa_audio.py"
+      - ".github/workflows/generate-nexa-audio.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  generate-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Generate original MP3 assets
+        run: python3 scripts/generate_nexa_audio.py
+      - name: Commit MP3 assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/res/raw/nexa_message_notification.mp3 app/src/main/res/raw/nexa_connection_request.mp3 app/src/main/res/raw/nexa_incoming_voice_call.mp3 app/src/main/res/raw/nexa_incoming_video_call.mp3 app/src/main/res/raw/nexa_outgoing_ringback.mp3
+          git commit -m "Add original Nexa notification and call sounds" || echo "No audio changes"
+          git push origin main
