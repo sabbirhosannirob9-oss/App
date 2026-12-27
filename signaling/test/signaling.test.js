@@ -169,7 +169,7 @@ test("production signaling authenticates Supabase sessions and rejects spoofed p
   }
 });
 
-test("translation endpoint fails closed when provider credentials are absent", async () => {
+test("LibreTranslate is configured without a Google API key and rejects unauthenticated requests", async () => {
   const port = 22000 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: new URL("..", import.meta.url),
@@ -177,18 +177,22 @@ test("translation endpoint fails closed when provider credentials are absent", a
     stdio: "ignore"
   });
   try {
-    let ready = false;
-    for (let i = 0; i < 40 && !ready; i++) {
-      try { ready = (await fetch("http://127.0.0.1:" + port + "/health")).ok; }
-      catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+    let health = null;
+    for (let i = 0; i < 40 && !health; i++) {
+      try {
+        const response = await fetch("http://127.0.0.1:" + port + "/health");
+        if (response.ok) health = await response.json();
+      } catch { await new Promise(resolve => setTimeout(resolve, 100)); }
     }
-    assert.equal(ready, true);
+    assert.ok(health);
+    assert.equal(health.translationConfigured, true);
+    assert.equal(health.translationProvider, "LibreTranslate");
     const response = await fetch("http://127.0.0.1:" + port + "/translate", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "Hello", target: "bn" })
     });
-    assert.equal(response.status, 503);
-    assert.equal((await response.json()).error, "TRANSLATION_NOT_CONFIGURED");
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, "UNAUTHORIZED");
   } finally {
     child.kill("SIGTERM");
   }
