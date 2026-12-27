@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.Build
 import android.net.Uri
 import android.Manifest
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
@@ -275,7 +276,23 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
                     .filter { manager.isProviderEnabled(it) }
                 if (providers.isEmpty()) {
-                    verificationMessage = "Turn on Location services and try again."
+                    verificationMessage = "Location is switched off. Android requires you to enable it; opening the system location controls…"
+                    // Android does not allow apps to silently switch GPS on. Show the
+                    // system location panel where the user can enable it without hunting
+                    // through the full Settings app.
+                    runCatching {
+                        val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            Intent(Settings.Panel.ACTION_LOCATION)
+                        } else {
+                            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        }
+                        context.startActivity(panelIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }
                 } else {
                     // Prefer a fresh cached fix first; GPS can take a long time to acquire indoors.
                     val cached = providers.mapNotNull { provider ->
@@ -966,7 +983,12 @@ private fun ProfileSetupScreen(
             Icon(Icons.Default.LocationOn, null, tint = Aqua)
             Column(Modifier.weight(1f).padding(start = 9.dp)) {
                 Text("Location verification", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text("Status: " + (verificationStatuses["location"] ?: "Not submitted"), color = Muted, fontSize = 10.sp)
+                Text("Status: " + when (verificationStatuses["location"]) {
+                    "pending" -> "Pending review — waiting for admin approval"
+                    "approved" -> "Approved"
+                    "rejected" -> "Rejected — resubmit after correcting"
+                    else -> "Not submitted"
+                }, color = Muted, fontSize = 10.sp)
             }
             TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
         }
@@ -1394,8 +1416,12 @@ private fun ProfileScreen(
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("Location verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Uses approximate GPS coordinates for private review; never shown to other users.", color = muted, fontSize = 10.sp)
-                Text("Status: " + (verificationStatuses["location"] ?: "Not submitted").replaceFirstChar { it.uppercase() },
-                    color = if (verificationStatuses["location"] == "approved") Aqua else muted, fontSize = 10.sp)
+                Text("Status: " + when (verificationStatuses["location"]) {
+                    "pending" -> "Pending review — waiting for admin approval"
+                    "approved" -> "Approved"
+                    "rejected" -> "Rejected — resubmit after correcting"
+                    else -> "Not submitted"
+                }, color = if (verificationStatuses["location"] == "approved") Aqua else muted, fontSize = 10.sp)
             }
             TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
         }
