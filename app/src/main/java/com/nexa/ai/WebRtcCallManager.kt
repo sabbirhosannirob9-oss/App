@@ -1,6 +1,7 @@
 package com.nexa.ai
 
 import android.content.Context
+import android.media.AudioManager
 import org.webrtc.*
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -20,6 +21,7 @@ class WebRtcCallManager(
     private val dataOnly: Boolean = false
 ) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val closed = AtomicBoolean(false)
     private val egl = EglBase.create()
     private val factory: PeerConnectionFactory
@@ -90,6 +92,16 @@ class WebRtcCallManager(
         audioTrack = factory.createAudioTrack("nexa-audio", audioSource)
         peer.addTrack(audioTrack, listOf("nexa-stream"))
         audioTrack.setEnabled(!dataOnly)
+        if (!dataOnly) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = videoEnabled
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
+        }
         attachDataChannel(peer.createDataChannel("nexa-data", DataChannel.Init()))
         if (videoEnabled) startCamera()
     }
@@ -271,6 +283,14 @@ class WebRtcCallManager(
         runCatching { dataChannel?.close(); dataChannel?.dispose() }
         runCatching { peer.close(); peer.dispose() }
         runCatching { audioTrack.dispose(); factory.dispose(); egl.release() }
+        if (!dataOnly) runCatching {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+            @Suppress("DEPRECATION")
+            audioManager.mode = AudioManager.MODE_NORMAL
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(null)
+        }
         onRemoteVideo(null)
     }
 }
