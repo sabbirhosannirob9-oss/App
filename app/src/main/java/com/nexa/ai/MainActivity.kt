@@ -26,6 +26,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -171,6 +173,22 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     val typingUsers = remember { mutableStateMapOf<String, Boolean>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
+    var lastBackPressAt by remember { mutableLongStateOf(0L) }
+    BackHandler(enabled = true) {
+        when {
+            selectedContact != null -> selectedContact = null
+            tab != "Discover" -> tab = "Discover"
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressAt < 2000L) {
+                    (context as? ComponentActivity)?.finish()
+                } else {
+                    lastBackPressAt = now
+                    Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val genderEvidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -254,16 +272,26 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 if (providers.isEmpty()) {
                     verificationMessage = "Turn on Location services and try again."
                 } else {
-                    providers.forEach { provider ->
-                        runCatching { manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper()) }
-                    }
-                    mainHandler.postDelayed({
-                        if (!finished) {
-                            finished = true
-                            runCatching { manager.removeUpdates(listener) }
-                            verificationMessage = "Could not get a location fix. Try again outdoors with Location enabled."
+                    // Prefer a fresh cached fix first; GPS can take a long time to acquire indoors.
+                    val cached = providers.mapNotNull { provider ->
+                        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+                    }.filter { it.hasAccuracy() && it.accuracy <= 2000f &&
+                        System.currentTimeMillis() - it.time in 0..120000L && !it.isFromMockProvider }
+                        .maxByOrNull { it.time }
+                    if (cached != null) {
+                        listener.onLocationChanged(cached)
+                    } else {
+                        providers.forEach { provider ->
+                            runCatching { manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper()) }
                         }
-                    }, 20000L)
+                        mainHandler.postDelayed({
+                            if (!finished) {
+                                finished = true
+                                runCatching { manager.removeUpdates(listener) }
+                                verificationMessage = "No recent GPS/network fix yet. Move near a window or outdoors and retry."
+                            }
+                        }, 30000L)
+                    }
                 }
             } catch (_: SecurityException) {
                 verificationMessage = "Location permission is required."
