@@ -435,6 +435,7 @@ private fun NexaConnectApp() {
                             LocalProfile.save(context, name, about)
                             profileName = name
                             profileAbout = about
+                            signaling.updateProfile(name, about)
                         },
                         padding = padding
                     )
@@ -750,7 +751,7 @@ private fun ChatScreen(
             Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(10.dp))
             Text("Temporary chat", color = fg, fontWeight = FontWeight.Bold)
-            Text("Live messages are relayed temporarily. Nothing is saved.",
+            Text("Peer-to-peer messages. Nothing is saved to a server or this device.",
                 color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
             if (messages.isNotEmpty()) {
                 messages.forEach { msg ->
