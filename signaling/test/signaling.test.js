@@ -158,6 +158,7 @@ test("production signaling authenticates Supabase sessions and rejects spoofed p
       id: "123e4567-e89b-42d3-a456-426614174001", name: "Spoofed"
     }}));
     assert.equal((await spoofRejected).code, "IDENTITY_MISMATCH");
+    await delay(30); // Respect the gateway's per-socket message rate limit.
 
     const registered = waitFor(socket, "registered");
     socket.send(JSON.stringify({ type: "register", profile: { id: authUserId, name: "Verified" } }));
