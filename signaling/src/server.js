@@ -7,15 +7,16 @@ import { getMessaging } from "firebase-admin/messaging";
 const PORT = Number(process.env.PORT || 8787);
 const MAX_ROOM_SIZE = 2;
 const MAX_MESSAGE_BYTES = 64 * 1024;
+const AWAY_DISCOVER_GRACE_MS = 2 * 60 * 1000;
 const ROOM_RE = /^[A-Z0-9]{6,10}$/;
 const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
 const ALLOWED_PEER_TYPES = new Set([
-  "register", "push-token", "set-visibility", "profile-update", "list-users",
+  "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
   "connect-request", "connect-response", "sync-connections", "chat", "typing", "call-state", "offer", "answer", "ice", "bye"
 ]);
 
 const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
-const onlineUsers = new Map(); // userId -> { ws, profile, visible }
+const onlineUsers = new Map(); // userId -> { ws, profile, status, awaySince }
 const requests = new Map();    // requestId -> { from, to, createdAt }
 const connections = new Map(); // userId -> Set(peerId); RAM only.
 const pushTokens = new Map(); // userId -> FCM token; RAM only.
@@ -56,8 +57,8 @@ function publicProfile(user) {
 }
 function visibleUsers(exceptId = "") {
   return [...onlineUsers.values()]
-    .filter(user => user.visible && user.profile.id !== exceptId)
-    .map(publicProfile);
+    .filter(user => user.profile.id !== exceptId && (user.status === "online" || (user.status === "away" && Date.now() - user.awaySince < AWAY_DISCOVER_GRACE_MS)))
+    .map(user => ({ ...publicProfile(user), status: user.status }));
 }
 function broadcastPresence() {
   for (const [id, user] of onlineUsers) {
@@ -83,11 +84,8 @@ function removePeer(ws) {
           sendUser(other, { type: "connect-request-cancelled", requestId });
         }
       }
-      const peers = [...(connections.get(id) || [])];
-      connections.delete(id);
-      for (const peerId of peers) {
-        connections.get(peerId)?.delete(id);
-        sendUser(peerId, { type: "connection-ended", userId: id });
+      for (const peerId of connections.get(id) || []) {
+        sendUser(peerId, { type: "contact-presence", userId: id, status: "offline" });
       }
       broadcastPresence();
     }
@@ -120,8 +118,8 @@ function handlePeerMessage(ws, data) {
       old.ws.close(4001, "Profile connected elsewhere");
     }
     ws.userId = id;
-    onlineUsers.set(id, { ws, profile: { id, name, about }, visible: true });
-    send(ws, { type: "registered", profile: { id, name, about }, online: true });
+    onlineUsers.set(id, { ws, profile: { id, name, about }, status: "online", awaySince: 0 });
+    send(ws, { type: "registered", profile: { id, name, about }, status: "online" });
     send(ws, { type: "presence-list", users: visibleUsers(id) });
     broadcastPresence();
     return;
@@ -138,10 +136,15 @@ function handlePeerMessage(ws, data) {
     return send(ws, { type: "push-token-saved" });
   }
 
-  if (data.type === "set-visibility") {
-    self.visible = data.online === true;
-    send(ws, { type: "visibility-updated", online: self.visible });
-    broadcastPresence();
+  if (data.type === "set-visibility" || data.type === "app-state") {
+    const nextStatus = data.type === "set-visibility" ? (data.online === true ? "online" : "away") : (data.status === "online" ? "online" : "away");
+    if (self.status !== nextStatus) {
+      self.status = nextStatus;
+      self.awaySince = nextStatus === "away" ? Date.now() : 0;
+      for (const peerId of connections.get(ws.userId) || []) sendUser(peerId, { type: "contact-presence", userId: ws.userId, status: nextStatus });
+      broadcastPresence();
+    }
+    send(ws, { type: "presence-updated", status: self.status });
     return;
   }
 
@@ -171,7 +174,7 @@ function handlePeerMessage(ws, data) {
   if (data.type === "connect-request") {
     const to = String(data.to || "");
     const target = onlineUsers.get(to);
-    if (!target || !target.visible || to === ws.userId) {
+    if (!target || target.status !== "online" || to === ws.userId) {
       return send(ws, { type: "connect-request-failed", to, reason: "USER_UNAVAILABLE" });
     }
     const alreadyConnected = connections.get(ws.userId)?.has(to);
@@ -223,7 +226,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
       ok: true, service: "ephemeral-signaling",
-      online: [...onlineUsers.values()].filter(user => user.visible).length,
+      online: [...onlineUsers.values()].filter(user => user.status === "online").length,
       rooms: rooms.size,
       pushConfigured: Boolean(firebaseMessaging)
     }));
@@ -300,6 +303,19 @@ wss.on("connection", ws => {
   ws.on("error", () => removePeer(ws));
 });
 
+const presenceSweep = setInterval(() => {
+  let changed = false;
+  const now = Date.now();
+  for (const user of onlineUsers.values()) {
+    if (user.status === "away" && user.awaySince && now - user.awaySince >= AWAY_DISCOVER_GRACE_MS && !user.discoverExpired) {
+      user.discoverExpired = true;
+      changed = true;
+    }
+  }
+  if (changed) broadcastPresence();
+}, 5000);
+presenceSweep.unref();
+
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
@@ -315,6 +331,7 @@ server.listen(PORT, "0.0.0.0", () => {
 
 function shutdown() {
   clearInterval(heartbeat);
+  clearInterval(presenceSweep);
   for (const ws of wss.clients) ws.close(1001, "Server shutting down");
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 5000).unref();
