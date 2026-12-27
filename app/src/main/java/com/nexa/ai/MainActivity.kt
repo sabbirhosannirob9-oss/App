@@ -210,25 +210,28 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         verificationMessage = "Location is too inaccurate or outdated. Try again outdoors."
                         return
                     }
-                    val country = runCatching {
-                        @Suppress("DEPRECATION")
-                        Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()
-                    }.getOrNull()
-                    val countryCode = country?.countryCode?.uppercase(Locale.ROOT).orEmpty().takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty()
-                    val countryName = country?.countryName.orEmpty()
-                    if (countryCode.isNotBlank()) LocalProfile.saveCountry(context, countryCode, countryName)
-                    val evidence = JSONObject()
-                        .put("country_code", countryCode)
-                        .put("country_name", countryName)
-                        .put("latitude_approx", kotlin.math.round(location.latitude * 100.0) / 100.0)
-                        .put("longitude_approx", kotlin.math.round(location.longitude * 100.0) / 100.0)
-                        .put("accuracy_meters", location.accuracy.toInt())
-                        .put("mock_provider_detected", false)
-                        .put("captured_at", location.time)
                     Thread {
                         val result = runCatching {
+                            @Suppress("DEPRECATION")
+                            val country = Geocoder(context, Locale.getDefault())
+                                .getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()
+                            val countryCode = country?.countryCode?.uppercase(Locale.ROOT)
+                                .orEmpty().takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty()
+                            val countryName = country?.countryName.orEmpty()
+                            if (countryCode.isNotBlank()) {
+                                LocalProfile.saveCountry(context, countryCode, countryName)
+                                NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge,
+                                    profileAvatar, online, countryCode, countryName)
+                            }
+                            val evidence = JSONObject()
+                                .put("country_code", countryCode)
+                                .put("country_name", countryName)
+                                .put("latitude_approx", kotlin.math.round(location.latitude * 100.0) / 100.0)
+                                .put("longitude_approx", kotlin.math.round(location.longitude * 100.0) / 100.0)
+                                .put("accuracy_meters", location.accuracy.toInt())
+                                .put("mock_provider_detected", false)
+                                .put("captured_at", location.time)
                             NexaAuth.submitVerificationRequest(context, "location", "", evidence)
-                            NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge, profileAvatar, online, countryCode, countryName)
                             NexaAuth.verificationStatuses(context)
                         }
                         mainHandler.post {
