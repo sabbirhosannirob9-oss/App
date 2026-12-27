@@ -147,7 +147,7 @@ private fun NexaConnectApp() {
             if (incoming != null) {
                 manager.acceptOffer(incoming.second)
                 incomingOffer = null
-            } else manager.createOffer()
+            } else { NexaAlerts.startRingbackTone(context); manager.createOffer() }
         } else {
             callStatus = if (wantsVideo) "Microphone and camera permission required" else "Microphone permission required"
         }
@@ -372,6 +372,7 @@ private fun NexaConnectApp() {
                             callManagerRef[0]?.setCameraEnabled(cameraOn)
                         },
                         onEnd = {
+                            NexaAlerts.stopCallTone()
                             activeCall?.let { signaling.sendSignal("bye", it.id) }
                             incomingOffer?.first?.let { signaling.sendSignal("bye", it.id) }
                             callManagerRef[0]?.close()
@@ -408,6 +409,7 @@ private fun NexaConnectApp() {
                                     onRemoteVideo = { track -> mainHandler.post { remoteVideoTrack = track } })
                                 callManagerRef[0] = manager
                                 signaling.sendSignal("call-state", peer.id, JSONObject().put("mode", if (video) "video" else "voice"))
+                                NexaAlerts.startRingbackTone(context)
                                 manager.createOffer()
                             }
                         },
