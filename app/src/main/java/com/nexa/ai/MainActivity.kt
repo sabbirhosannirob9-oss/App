@@ -191,22 +191,26 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
         }
     }
 
-    val genderEvidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            verificationMessage = "Uploading private evidence…"
+    // Gender verification must capture a fresh selfie from the camera, not open the gallery.
+    val genderEvidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            verificationMessage = "Uploading private camera photo for manual review…"
             Thread {
                 val result = runCatching {
-                    val evidenceBytes = compressVerificationEvidence(context, uri)
+                    val evidenceBytes = compressVerificationBitmap(bitmap)
                     val path = NexaAuth.uploadVerificationEvidence(context, evidenceBytes, "gender")
                     NexaAuth.submitVerificationRequest(context, "gender", path,
-                        JSONObject().put("declaredGender", profileGender))
+                        JSONObject().put("declaredGender", profileGender).put("capture_source", "camera"))
                     NexaAuth.verificationStatuses(context)
                 }
+                bitmap.recycle()
                 mainHandler.post {
-                    result.onSuccess { verificationStatuses = it; verificationMessage = "Gender verification submitted for manual review." }
-                        .onFailure { verificationMessage = it.message ?: "Verification submission failed." }
+                    result.onSuccess { verificationStatuses = it; verificationMessage = "Camera selfie submitted for manual gender review." }
+                        .onFailure { verificationMessage = it.message ?: "Gender verification submission failed." }
                 }
             }.start()
+        } else {
+            verificationMessage = "Camera capture cancelled. Tap Verify to try again."
         }
     }
     val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -681,6 +685,19 @@ private fun compressAvatar(context: Context, uri: Uri): ByteArray {
     return output.toByteArray()
 }
 
+private fun compressVerificationBitmap(source: Bitmap): ByteArray {
+    val maxSide = 1600f
+    val ratio = minOf(1f, maxSide / maxOf(source.width, source.height).toFloat())
+    val bitmap = if (ratio < 1f) Bitmap.createScaledBitmap(source, (source.width * ratio).toInt().coerceAtLeast(1),
+        (source.height * ratio).toInt().coerceAtLeast(1), true) else source
+    val output = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)
+    if (bitmap !== source) bitmap.recycle()
+    val bytes = output.toByteArray()
+    if (bytes.size > 5 * 1024 * 1024) throw IllegalArgumentException("Verification image must be under 5 MB")
+    return bytes
+}
+
 private fun compressVerificationEvidence(context: Context, uri: Uri): ByteArray {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -942,7 +959,7 @@ private fun ProfileSetupScreen(
                 Text("Gender verification", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Text("Status: " + (verificationStatuses["gender"] ?: "Not submitted"), color = Muted, fontSize = 10.sp)
             }
-            TextButton(onClick = onGenderVerification, enabled = verificationStatuses["gender"] != "pending") { Text("Submit") }
+            TextButton(onClick = onGenderVerification, enabled = verificationStatuses["gender"] != "pending") { Text("Open camera") }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
