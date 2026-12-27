@@ -143,7 +143,6 @@ test("production signaling authenticates Supabase sessions and rejects spoofed p
     const rejected = new WebSocket("ws://127.0.0.1:" + port + "/signal", {
       headers: { Authorization: "Bearer invalid-test-token" }
     });
-    sockets.push(rejected);
     const [request, response] = await once(rejected, "unexpected-response");
     assert.equal(response.statusCode, 401);
     response.resume();
