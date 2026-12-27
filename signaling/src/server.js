@@ -9,7 +9,7 @@ const ROOM_RE = /^[A-Z0-9]{6,10}$/;
 const ALLOWED_ROOM_TYPES = new Set(["offer", "answer", "ice", "bye"]);
 const ALLOWED_PEER_TYPES = new Set([
   "register", "set-visibility", "profile-update", "list-users",
-  "connect-request", "connect-response", "offer", "answer", "ice", "bye"
+  "connect-request", "connect-response", "chat", "typing", "call-state", "offer", "answer", "ice", "bye"
 ]);
 
 const rooms = new Map();       // Legacy two-peer signaling rooms; RAM only.
@@ -159,7 +159,7 @@ function handlePeerMessage(ws, data) {
     return;
   }
 
-  if (["offer", "answer", "ice", "bye"].includes(data.type)) {
+  if (["chat", "typing", "call-state", "offer", "answer", "ice", "bye"].includes(data.type)) {
     const to = String(data.to || "");
     if (!connections.get(ws.userId)?.has(to)) {
       return send(ws, { type: "error", code: "NOT_CONNECTED" });
