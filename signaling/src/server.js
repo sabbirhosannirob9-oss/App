@@ -9,6 +9,7 @@ const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 const CHAT_RETENTION_MS = 12 * 60 * 60 * 1000;
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const GOOGLE_TRANSLATE_API_KEY = process.env.GOOGLE_TRANSLATE_API_KEY || "";
 const ALLOWED_PEER_TYPES = new Set([
   "register", "push-token", "set-visibility", "app-state", "profile-update", "list-users",
   "connect-request", "connect-response", "sync-connections", "chat", "chat-history", "chat-read", "typing"
@@ -313,7 +314,56 @@ async function handlePeerMessage(ws, data) {
   }
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
+  if (req.url === "/translate" && req.method === "POST") {
+    res.setHeader("content-type", "application/json");
+    res.setHeader("cache-control", "no-store");
+    if (!GOOGLE_TRANSLATE_API_KEY) {
+      res.writeHead(503); res.end(JSON.stringify({ error: "TRANSLATION_NOT_CONFIGURED" })); return;
+    }
+    const authorization = String(req.headers.authorization || "");
+    const accessToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    if (!accessToken || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      res.writeHead(401); res.end(JSON.stringify({ error: "UNAUTHORIZED" })); return;
+    }
+    let userId = "";
+    try {
+      const verified = await fetch(SUPABASE_URL + "/auth/v1/user", {
+        headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: "Bearer " + accessToken }
+      });
+      if (!verified.ok) throw new Error("Invalid token");
+      userId = String((await verified.json()).id || "");
+      if (!userId) throw new Error("Missing user id");
+    } catch {
+      res.writeHead(401); res.end(JSON.stringify({ error: "UNAUTHORIZED" })); return;
+    }
+    try {
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk.toString();
+        if (raw.length > 12000) { res.writeHead(413); res.end(JSON.stringify({ error: "TEXT_TOO_LONG" })); return; }
+      }
+      const input = JSON.parse(raw || "{}");
+      const text = String(input.text || "").trim();
+      const target = String(input.target || "").toLowerCase();
+      if (!text || text.length > 3000 || !/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/i.test(target)) {
+        res.writeHead(400); res.end(JSON.stringify({ error: "INVALID_TRANSLATION_REQUEST" })); return;
+      }
+      const provider = await fetch("https://translation.googleapis.com/language/translate/v2?key=" + encodeURIComponent(GOOGLE_TRANSLATE_API_KEY), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ q: text, target, format: "text" })
+      });
+      const result = await provider.json().catch(() => ({}));
+      const translated = result?.data?.translations?.[0]?.translatedText;
+      if (!provider.ok || typeof translated !== "string" || !translated.trim()) {
+        res.writeHead(502); res.end(JSON.stringify({ error: "TRANSLATION_UNAVAILABLE" })); return;
+      }
+      res.writeHead(200); res.end(JSON.stringify({ translatedText: translated, target }));
+    } catch {
+      res.writeHead(400); res.end(JSON.stringify({ error: "TRANSLATION_FAILED" }));
+    }
+    return;
+  }
   if (req.url === "/health") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
@@ -322,6 +372,7 @@ const server = http.createServer((req, res) => {
       pushConfigured: Boolean(firebaseMessaging),
       chatStorageConfigured: Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY),
       chatRetentionHours: 12,
+      translationConfigured: Boolean(GOOGLE_TRANSLATE_API_KEY),
     }));
     return;
   }
