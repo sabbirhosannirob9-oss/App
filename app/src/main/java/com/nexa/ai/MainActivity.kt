@@ -71,7 +71,12 @@ private object LocalProfile {
     fun serverUrl(context: Context) = (prefs(context).getString("server_url", "") ?: "").ifBlank { DEFAULT_SERVER_URL }
     fun saveServerUrl(context: Context, url: String) { prefs(context).edit().putString("server_url", url.trim()).apply() }
     fun bindAuthIdentity(context: Context, userId: String) {
-        if (userId.isNotBlank()) prefs(context).edit().putString("id", userId).apply()
+        if (userId.isBlank()) return
+        val store = prefs(context)
+        val previousOwner = store.getString("auth_user_id", "") ?: ""
+        val editor = store.edit()
+        if (previousOwner.isNotBlank() && previousOwner != userId) editor.clear()
+        editor.putString("auth_user_id", userId).putString("id", userId).apply()
     }
     fun save(context: Context, name: String, about: String) {
         prefs(context).edit().putBoolean("ready", true)
@@ -349,7 +354,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 onBack = { onboardingStep = 2 },
                 onSave = { name, about ->
                     LocalProfile.save(context, name, about)
-                    runCatching { NexaAuth.upsertProfile(context, name, about) }
+                    Thread { runCatching { NexaAuth.upsertProfile(context, name, about) } }.start()
                     profileName = name.trim()
                     profileAbout = about.trim()
                     profileReady = true
