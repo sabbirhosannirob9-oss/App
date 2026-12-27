@@ -61,7 +61,8 @@ private object LocalProfile {
     fun id(context: Context) = prefs(context).getString("id", "") ?: ""
     fun name(context: Context) = prefs(context).getString("name", "") ?: ""
     fun about(context: Context) = prefs(context).getString("about", "") ?: ""
-    fun serverUrl(context: Context) = prefs(context).getString("server_url", "") ?: ""
+    private const val DEFAULT_SERVER_URL = "wss://nexa-connect-signaling.onrender.com/signal"
+    fun serverUrl(context: Context) = (prefs(context).getString("server_url", "") ?: "").ifBlank { DEFAULT_SERVER_URL }
     fun saveServerUrl(context: Context, url: String) { prefs(context).edit().putString("server_url", url.trim()).apply() }
     fun save(context: Context, name: String, about: String) {
         prefs(context).edit().putBoolean("ready", true)
@@ -964,10 +965,8 @@ private fun ProfileScreen(
         Spacer(Modifier.height(18.dp))
         Text("Connection server", color = fg, fontWeight = FontWeight.Bold)
         Text(signalState, color = muted, fontSize = 11.sp)
-        OutlinedTextField(value = serverUrl, onValueChange = onServerUrlChange,
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("WebSocket URL (wss://)") }, placeholder = { Text("wss://your-server.example/signal") })
-        TextButton(onClick = onDisconnect) { Text("Disconnect from server") }
+        Text("Nexa Connect server is configured automatically. No URL entry is needed.",
+            color = muted, fontSize = 11.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(8.dp))
         Spacer(Modifier.height(18.dp))
         Text("Notifications & sounds", color = fg, fontWeight = FontWeight.Bold)
