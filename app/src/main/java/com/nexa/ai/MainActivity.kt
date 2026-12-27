@@ -909,7 +909,7 @@ private fun ProfileScreen(
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
     onSave: (String, String) -> Unit, padding: PaddingValues
 ) {
-    var editName by remember(name) { mutableStateOf(name) }
+    val context = LocalContext.current\n    var editName by remember(name) { mutableStateOf(name) }
     var editAbout by remember(about) { mutableStateOf(about) }
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("Your profile", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -994,6 +994,21 @@ private fun ProfileScreen(
             }
             TextButton(onClick = { callSoundPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
             TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.callUri(context)) }) { Text("Preview") }
+        }
+        val ringbackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                NexaAlerts.setRingbackUri(context, uri)
+                NexaAlerts.preview(context, uri)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Outgoing ringback tone", color = fg, fontSize = 12.sp)
+                Text(if (NexaAlerts.ringbackUri(context) == null) "System default" else "Custom sound selected", color = muted, fontSize = 10.sp)
+            }
+            TextButton(onClick = { ringbackPicker.launch(arrayOf("audio/*")) }) { Text("Choose") }
+            TextButton(onClick = { NexaAlerts.preview(context, NexaAlerts.ringbackUri(context)) }) { Text("Preview") }
         }
         Text("Sound changes may require Android notification-channel settings to be refreshed if the system has already locked an older channel.", color = muted, fontSize = 10.sp)
         Spacer(Modifier.height(12.dp))
