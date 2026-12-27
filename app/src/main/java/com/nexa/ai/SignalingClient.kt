@@ -107,6 +107,13 @@ class SignalingClient(
     fun requestChatHistory(userId: String): Boolean {
         return send(JSONObject().put("type", "chat-history").put("with", userId))
     }
+    fun sendTyping(userId: String, typing: Boolean) {
+        send(JSONObject().put("type", "typing").put("to", userId)
+            .put("payload", JSONObject().put("isTyping", typing)))
+    }
+    fun markChatRead(userId: String) {
+        send(JSONObject().put("type", "chat-read").put("to", userId))
+    }
     fun sendSignal(type: String, userId: String, payload: JSONObject = JSONObject()) {
         send(JSONObject().put("type", type).put("to", userId).put("payload", payload))
     }
