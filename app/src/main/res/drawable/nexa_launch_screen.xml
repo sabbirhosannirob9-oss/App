@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/nexa_launcher_background" />
-    <item android:width="116dp" android:height="116dp" android:gravity="center"
-        android:drawable="@drawable/nexa_launcher_foreground" />
+    <item android:drawable="@drawable/nexa_splash_gradient" />
+    <item android:drawable="@drawable/nexa_splash_branding"
+        android:gravity="fill" />
 </layer-list>
