@@ -11,7 +11,7 @@ import org.json.JSONArray
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class PublicProfile(val id: String, val name: String, val about: String, val avatarUrl: String, val gender: String, val age: Int, val genderVerified: Boolean = false, val locationVerified: Boolean = false)
+data class PublicProfile(val id: String, val name: String, val about: String, val avatarUrl: String, val gender: String, val age: Int, val genderVerified: Boolean = false, val locationVerified: Boolean = false, val countryCode: String = "", val countryName: String = "")
 
 data class NexaAuthResult(val success: Boolean, val message: String, val userId: String = "", val accessToken: String = "")
 
@@ -118,14 +118,14 @@ object NexaAuth {
         return "$SUPABASE_URL/storage/v1/object/public/nexa-avatars/$path"
     }
 
-    fun upsertProfile(context: Context, displayName: String, about: String, gender: String, age: Int, avatarUrl: String, discoverable: Boolean = true) {
+    fun upsertProfile(context: Context, displayName: String, about: String, gender: String, age: Int, avatarUrl: String, discoverable: Boolean = true, countryCode: String = "", countryName: String = "") {
         val token = accessToken(context)
         val id = userId(context)
         if (token.isBlank() || id.isBlank()) return
         val row = org.json.JSONArray().put(JSONObject().put("id", id)
             .put("display_name", displayName.take(32)).put("about", about.take(100))
             .put("gender", gender).put("age", age).put("avatar_url", avatarUrl)
-            .put("is_discoverable", discoverable))
+             .put("is_discoverable", discoverable).put("country_code", countryCode.uppercase()).put("country_name", countryName))
         val req = Request.Builder().url(SUPABASE_URL + "/rest/v1/profiles?on_conflict=id")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer " + token)
             .addHeader("Content-Type", "application/json").addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
@@ -140,7 +140,7 @@ object NexaAuth {
         if (token.isBlank() || ids.isEmpty()) return emptyList()
         val safeIds = ids.filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }.distinct()
         if (safeIds.isEmpty()) return emptyList()
-        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&age=gte.18&select=id,display_name,about,avatar_url,gender,age,gender_verified,location_verified"
+        val query = "id=in.(" + safeIds.joinToString(",") + ")&is_discoverable=eq.true&age=gte.18&select=id,display_name,about,avatar_url,gender,age,gender_verified,location_verified,country_code,country_name"
         val req = Request.Builder().url("$SUPABASE_URL/rest/v1/profiles?$query")
             .addHeader("apikey", SUPABASE_KEY).addHeader("Authorization", "Bearer $token").get().build()
         client.newCall(req).execute().use { response ->
@@ -150,7 +150,7 @@ object NexaAuth {
             return (0 until rows.length()).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
                 PublicProfile(row.optString("id"), row.optString("display_name"), row.optString("about"),
-                    row.optString("avatar_url"), row.optString("gender"), row.optInt("age"), row.optBoolean("gender_verified"), row.optBoolean("location_verified"))
+                    row.optString("avatar_url"), row.optString("gender"), row.optInt("age"), row.optBoolean("gender_verified"), row.optBoolean("location_verified"), row.optString("country_code"), row.optString("country_name"))
             }
         }
     }
