@@ -9,6 +9,8 @@ import android.net.Uri
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import android.media.MediaRecorder
 import android.media.MediaPlayer
 import java.io.File
@@ -34,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -57,7 +61,7 @@ private val Aqua = Color(0xFFB45CFF)
 private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
-private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline")
+private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0)
 private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null)
 
 private object LocalProfile {
@@ -67,6 +71,9 @@ private object LocalProfile {
     fun id(context: Context) = prefs(context).getString("id", "") ?: ""
     fun name(context: Context) = prefs(context).getString("name", "") ?: ""
     fun about(context: Context) = prefs(context).getString("about", "") ?: ""
+    fun gender(context: Context) = prefs(context).getString("gender", "Prefer not to say") ?: "Prefer not to say"
+    fun age(context: Context) = prefs(context).getInt("age", 18)
+    fun avatar(context: Context) = prefs(context).getString("avatar_url", "") ?: ""
     private const val DEFAULT_SERVER_URL = "wss://nexa-connect-signaling.onrender.com/signal"
     fun serverUrl(context: Context) = (prefs(context).getString("server_url", "") ?: "").ifBlank { DEFAULT_SERVER_URL }
     fun saveServerUrl(context: Context, url: String) { prefs(context).edit().putString("server_url", url.trim()).apply() }
@@ -78,10 +85,11 @@ private object LocalProfile {
         if (previousOwner.isNotBlank() && previousOwner != userId) editor.clear()
         editor.putString("auth_user_id", userId).putString("id", userId).apply()
     }
-    fun save(context: Context, name: String, about: String) {
+    fun save(context: Context, name: String, about: String, gender: String = "Prefer not to say", age: Int = 18, avatarUrl: String = "") {
         prefs(context).edit().putBoolean("ready", true)
             .putString("id", NexaAuth.userId(context).ifBlank { id(context).ifBlank { UUID.randomUUID().toString() } })
-            .putString("name", name.trim()).putString("about", about.trim()).apply()
+            .putString("name", name.trim()).putString("about", about.trim())
+            .putString("gender", gender).putInt("age", age).putString("avatar_url", avatarUrl).apply()
     }
     fun contacts(context: Context): List<Contact> {
         val raw = prefs(context).getString("contacts", "[]") ?: "[]"
@@ -127,6 +135,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var profileReady by remember { mutableStateOf(LocalProfile.isReady(context)) }
     var profileName by remember { mutableStateOf(LocalProfile.name(context)) }
     var profileAbout by remember { mutableStateOf(LocalProfile.about(context)) }
+    var profileGender by remember { mutableStateOf(LocalProfile.gender(context)) }
+    var profileAge by remember { mutableIntStateOf(LocalProfile.age(context)) }
+    var profileAvatar by remember { mutableStateOf(LocalProfile.avatar(context)) }
+    var profileSaving by remember { mutableStateOf(false) }
     var online by remember { mutableStateOf(true) }
     var dark by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf("Active") }
@@ -280,6 +292,19 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
         ).also { signalingRef[0] = it }
     }
     var onboardingStep by remember { mutableStateOf(0) }
+    val activeIds = activeUsers.map { it.id }.distinct()
+    LaunchedEffect(activeIds) {
+        if (activeIds.isNotEmpty()) {
+            val profiles = runCatching { withContext(Dispatchers.IO) { NexaAuth.discoverProfiles(context, activeIds) } }.getOrDefault(emptyList())
+            val presenceById = activeUsers.associateBy { it.id }
+            val enriched = profiles.map { profile ->
+                val presence = presenceById[profile.id]?.presence ?: "offline"
+                Contact(profile.id, profile.name, profile.about, presence, profile.avatarUrl, profile.gender, profile.age)
+            }
+            activeUsers.clear()
+            activeUsers.addAll(enriched)
+        }
+    }
 
     DisposableEffect(signaling) {
         val lifecycle = ProcessLifecycleOwner.get().lifecycle
@@ -350,14 +375,26 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 onSkip = { onboardingStep = 3 },
                 fg = fg, muted = secondary, dark = dark
             ) else ProfileSetupScreen(
-                fg = fg, muted = secondary, panel = panel,
+                fg = fg, muted = secondary, panel = panel, saving = profileSaving,
                 onBack = { onboardingStep = 2 },
-                onSave = { name, about ->
-                    LocalProfile.save(context, name, about)
-                    Thread { runCatching { NexaAuth.upsertProfile(context, name, about) } }.start()
-                    profileName = name.trim()
-                    profileAbout = about.trim()
-                    profileReady = true
+                onSave = { name, about, gender, age, avatarUri ->
+                    profileSaving = true
+                    Thread {
+                        val result = runCatching {
+                            val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
+                            NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl)
+                            LocalProfile.save(context, name, about, gender, age, avatarUrl)
+                            avatarUrl
+                        }
+                        mainHandler.post {
+                            profileSaving = false
+                            result.onSuccess { avatarUrl ->
+                                profileName = name.trim(); profileAbout = about.trim()
+                                profileGender = gender; profileAge = age; profileAvatar = avatarUrl
+                                profileReady = true
+                            }
+                        }
+                    }.start()
                 }
             )
         } else {
@@ -504,19 +541,30 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         onOpen = { selectedContact = it }, padding = padding
                     )
                     "Profile" -> ProfileScreen(
-                        name = profileName, about = profileAbout, online = online, onSignedOut = onSignedOut,
+                        name = profileName, about = profileAbout, gender = profileGender, age = profileAge,
+                        avatarUrl = profileAvatar, online = online, onSignedOut = onSignedOut,
                         dark = dark, fg = fg, muted = secondary, panel = panel,
                         onOnlineChange = { online = it },
                         onDarkChange = { dark = it },
                         serverUrl = serverUrl, signalState = signalState,
                         onServerUrlChange = { serverUrl = it; LocalProfile.saveServerUrl(context, it) },
                         onDisconnect = { signaling.close(); signalState = "Offline" },
-                        onSave = { name, about ->
-                            LocalProfile.save(context, name, about)
-                            runCatching { NexaAuth.upsertProfile(context, name, about) }
-                            profileName = name
-                            profileAbout = about
-                            signaling.updateProfile(name, about)
+                        onSave = { name, about, gender, age, avatarUri ->
+                            Thread {
+                                val result = runCatching {
+                                    val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
+                                    NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl)
+                                    LocalProfile.save(context, name, about, gender, age, avatarUrl)
+                                    avatarUrl
+                                }
+                                mainHandler.post {
+                                    result.onSuccess { avatarUrl ->
+                                        profileName = name; profileAbout = about; profileGender = gender
+                                        profileAge = age; profileAvatar = avatarUrl
+                                        signaling.updateProfile(name, about)
+                                    }
+                                }
+                            }.start()
                         },
                         padding = padding
                     )
