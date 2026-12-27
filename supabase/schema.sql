@@ -52,7 +52,11 @@ create policy "Users can update own profile"
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
-grant select, insert, update on public.profiles to authenticated;
+grant select on public.profiles to authenticated;
+revoke insert on public.profiles from authenticated;
+grant insert (id, display_name, about, avatar_url, gender, age, is_discoverable) on public.profiles to authenticated;
+revoke update on public.profiles from authenticated;
+grant update (display_name, about, avatar_url, gender, age, is_discoverable) on public.profiles to authenticated;
 
 -- Public avatar reads; uploads and replacements are limited to the owner's UUID folder.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
