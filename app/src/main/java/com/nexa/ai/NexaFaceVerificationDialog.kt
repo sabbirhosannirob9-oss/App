@@ -1,0 +1,232 @@
+package com.nexa.ai
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.Executors
+
+private val FaceViolet = Color(0xFF9B6CFF)
+private val FacePanel = Color(0xFF141D2D)
+
+/**
+ * Face verification capture UI.
+ * Identity is intentionally not approved by this screen: a licensed, bundled
+ * MobileFaceNet model and calibrated threshold are required for a real match.
+ */
+@Composable
+internal fun NexaFaceVerificationDialog(
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var referenceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cameraGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var cameraRequested by remember { mutableStateOf(false) }
+    var faceState by remember { mutableStateOf(NexaFaceLivenessAnalyzer.State()) }
+    var stage by remember { mutableStateOf("reference") }
+    var resultMessage by remember { mutableStateOf("Choose a clear photo showing only your face.") }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val bitmap = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input)?.let { source ->
+                    val ratio = minOf(1f, 900f / maxOf(source.width, source.height).toFloat())
+                    if (ratio < 1f) Bitmap.createScaledBitmap(source, (source.width * ratio).toInt(), (source.height * ratio).toInt(), true) else source
+                }
+            }
+        }.getOrNull()
+        if (bitmap == null) {
+            resultMessage = "Could not read that image. Choose another photo."
+        } else {
+            referenceBitmap = bitmap
+            stage = "camera"
+            resultMessage = "Reference photo selected. Complete the live camera challenge."
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraGranted = granted
+        if (!granted) resultMessage = "Camera permission is required for the live check."
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cameraExecutor.shutdown()
+            referenceBitmap = null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0B1220),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(FaceViolet.copy(alpha = .18f)), Alignment.Center) {
+                    Icon(Icons.Default.Face, null, tint = FaceViolet)
+                }
+                Spacer(Modifier.width(11.dp))
+                Column {
+                    Text("Face verification", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Private • On-device processing", color = Color(0xFF9AAAC0), fontSize = 11.sp)
+                }
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FaceStep("01", "Reference", stage == "reference" || referenceBitmap != null)
+                    FaceStep("02", "Live check", stage == "camera" || stage == "result")
+                    FaceStep("03", "Match", false)
+                }
+                Spacer(Modifier.height(14.dp))
+                if (referenceBitmap == null) {
+                    Box(
+                        Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(18.dp))
+                            .background(FacePanel).border(1.dp, FaceViolet.copy(alpha = .35f), RoundedCornerShape(18.dp)),
+                        Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.AddAPhoto, null, tint = FaceViolet, modifier = Modifier.size(34.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text("Add your reference photo", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Front-facing • Good lighting • No filters", color = Color(0xFF9AAAC0), fontSize = 10.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { referencePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = FaceViolet), shape = RoundedCornerShape(13.dp)) {
+                        Icon(Icons.Default.PhotoLibrary, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Choose reference photo")
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.foundation.Image(
+                            referenceBitmap!!.asImageBitmap(), null,
+                            Modifier.size(58.dp).clip(RoundedCornerShape(13.dp))
+                        )
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text("Reference photo ready", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text("Kept in memory for this session only", color = Color(0xFF9AAAC0), fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { referenceBitmap = null; stage = "reference"; faceState = NexaFaceLivenessAnalyzer.State() }) {
+                            Text("Change", color = FaceViolet)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (cameraGranted) {
+                        val analyzer = remember {
+                            NexaFaceLivenessAnalyzer { next ->
+                                faceState = next
+                                if (next.challengePassed) {
+                                    stage = "result"
+                                    resultMessage = "Live action detected. Identity matching is not yet available in this build."
+                                    context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE)
+                                        .edit().putString("face_liveness_status", "passed_match_unavailable")
+                                        .putLong("face_liveness_checked_at", System.currentTimeMillis()).apply()
+                                }
+                            }
+                        }
+                        DisposableEffect(analyzer) {
+                            onDispose { analyzer.close() }
+                        }
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp)),
+                            factory = { ctx ->
+                                val previewView = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+                                val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                                providerFuture.addListener({
+                                    runCatching {
+                                        val provider = providerFuture.get()
+                                        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                                        val analysis = ImageAnalysis.Builder()
+                                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                            .build().also { it.setAnalyzer(cameraExecutor, analyzer) }
+                                        provider.unbindAll()
+                                        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
+                                    }.onFailure { resultMessage = "Camera could not start. Check camera availability." }
+                                }, ContextCompat.getMainExecutor(ctx))
+                                previewView
+                            }
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (faceState.faceDetected) Color(0xFF45D6A2) else Color(0xFFFFB454)))
+                            Spacer(Modifier.width(7.dp))
+                            Text(if (faceState.faceDetected) "Face detected" else "Looking for one face…", color = Color.White, fontSize = 11.sp)
+                        }
+                        Text(faceState.message, color = FaceViolet, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        if (stage == "result") {
+                            Spacer(Modifier.height(8.dp))
+                            Text("Identity match: NOT VERIFIED", color = Color(0xFFFFB454), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(FacePanel), Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.NoPhotography, null, tint = FaceViolet, modifier = Modifier.size(30.dp))
+                                Text("Camera permission needed", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Button(onClick = { cameraRequested = true; permissionLauncher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(resultMessage, color = Color(0xFF9AAAC0), fontSize = 10.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
+                Text("A blink or head movement alone cannot prove identity or defeat every replay attack.", color = Color(0xFF77869B),
+                    fontSize = 9.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = FaceViolet) }
+        }
+    )
+}
+
+@Composable
+private fun FaceStep(number: String, label: String, active: Boolean) {
+    Row(
+        Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+            .background(if (active) FaceViolet.copy(alpha = .18f) else FacePanel)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(number, color = if (active) FaceViolet else Color(0xFF718096), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = if (active) Color.White else Color(0xFF718096), fontSize = 9.sp, fontWeight = FontWeight.Medium)
+    }
+}
