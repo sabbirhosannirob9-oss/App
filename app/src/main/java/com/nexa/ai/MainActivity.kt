@@ -244,26 +244,19 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             val countryCode = country?.countryCode?.uppercase(Locale.ROOT)
                                 .orEmpty().takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty()
                             val countryName = country?.countryName.orEmpty()
-                            if (countryCode.isNotBlank()) {
-                                LocalProfile.saveCountry(context, countryCode, countryName)
-                                if (LocalProfile.isReady(context)) {
-                                    NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge,
-                                        profileAvatar, online, countryCode, countryName)
-                                }
+                            if (countryCode.isBlank()) throw IOException("Could not determine your country from GPS. Try again in an open area.")
+                            LocalProfile.saveCountry(context, countryCode, countryName)
+                            if (LocalProfile.isReady(context)) {
+                                NexaAuth.upsertProfile(context, profileName, profileAbout, profileGender, profileAge,
+                                    profileAvatar, online, countryCode, countryName)
                             }
-                            val evidence = JSONObject()
-                                .put("country_code", countryCode)
-                                .put("country_name", countryName)
-                                .put("latitude_approx", kotlin.math.round(location.latitude * 100.0) / 100.0)
-                                .put("longitude_approx", kotlin.math.round(location.longitude * 100.0) / 100.0)
-                                .put("accuracy_meters", location.accuracy.toInt())
-                                .put("mock_provider_detected", false)
-                                .put("captured_at", location.time)
-                            NexaAuth.submitVerificationRequest(context, "location", "", evidence)
+                            // A fresh, accurate, non-mock GPS fix verifies location automatically.
+                            // No admin review request is created for GPS.
+                            NexaAuth.saveAutomaticLocationVerification(context, countryCode, countryName)
                             NexaAuth.verificationStatuses(context)
                         }
                         mainHandler.post {
-                            result.onSuccess { verificationStatuses = it; verificationMessage = "Approximate location submitted for manual review." }
+                            result.onSuccess { verificationStatuses = it; verificationMessage = "GPS location verified automatically. No admin review needed." }
                                 .onFailure { verificationMessage = it.message ?: "Location verification failed." }
                         }
                     }.start()
