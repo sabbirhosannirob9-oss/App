@@ -121,9 +121,9 @@ test("connected peers persist chat for 12 hours and can retrieve history", async
     }
     if (req.method === "PATCH" && req.url.startsWith("/rest/v1/chat_messages?")) {
       const url = new URL(req.url, "http://localhost");
-      const sender = url.searchParams.get("sender_id")?.slice(4);
-      const recipient = url.searchParams.get("recipient_id")?.slice(4);
-      const id = url.searchParams.get("id")?.slice(4);
+      const sender = url.searchParams.get("sender_id")?.slice(3);
+      const recipient = url.searchParams.get("recipient_id")?.slice(3);
+      const id = url.searchParams.get("id")?.slice(3);
       const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
       const changed = stored.filter(row => (!id || row.id === id) && (!sender || row.sender_id === sender) && (!recipient || row.recipient_id === recipient) && (url.searchParams.get("status") !== "neq.read" || row.status !== "read"));
       changed.forEach(row => Object.assign(row, body));
