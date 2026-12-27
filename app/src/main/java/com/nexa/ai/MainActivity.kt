@@ -756,40 +756,29 @@ private fun ChatScreen(
     var recording by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordFile by remember { mutableStateOf<File?>(null) }
+    val chatScroll = rememberScrollState()
     val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            runCatching {
-                val file = File(context.cacheDir, "nexa-voice-${System.currentTimeMillis()}.m4a")
-                val media = MediaRecorder().apply {
-                    setAudioSource(MediaRecorder.AudioSource.MIC)
-                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    setAudioEncodingBitRate(64000)
-                    setAudioSamplingRate(22050)
-                    setOutputFile(file.absolutePath)
-                    prepare()
-                    start()
-                }
-                recordFile = file; recorder = media; recording = true
+        if (granted) runCatching {
+            val file = File(context.cacheDir, "nexa-voice-${System.currentTimeMillis()}.m4a")
+            val media = MediaRecorder().apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC); setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC); setAudioEncodingBitRate(64000)
+                setAudioSamplingRate(22050); setOutputFile(file.absolutePath); prepare(); start()
             }
+            recordFile = file; recorder = media; recording = true
         }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: byteArrayOf()
-            if (bytes.size <= 3 * 1024 * 1024) {
-                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                onSendFile("Image", mime, bytes)
-            }
+            if (bytes.size <= 3 * 1024 * 1024) onSendFile("Image", context.contentResolver.getType(uri) ?: "image/jpeg", bytes)
         }
     }
+    LaunchedEffect(messages.size) { chatScroll.animateScrollTo(chatScroll.maxValue) }
     Column(Modifier.fillMaxSize().background(Ink)) {
-        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 7.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 7.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = fg) }
-            Box(Modifier.size(39.dp).clip(CircleShape).background(Panel2), Alignment.Center) {
-                Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold)
-            }
+            Box(Modifier.size(39.dp).clip(CircleShape).background(Panel2), Alignment.Center) { Text(contact.name.take(1).uppercase(), color = Aqua, fontWeight = FontWeight.Bold) }
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(contact.name, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text("Private connection", color = muted, fontSize = 10.sp)
@@ -797,38 +786,38 @@ private fun ChatScreen(
             IconButton(onClick = { onVoiceCall(false) }) { Icon(Icons.Default.Call, null, tint = Aqua) }
             IconButton(onClick = { onVoiceCall(true) }) { Icon(Icons.Default.Videocam, null, tint = Aqua) }
         }
-        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center) {
-            Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.height(10.dp))
-            Text("Temporary chat", color = fg, fontWeight = FontWeight.Bold)
-            Text("Peer-to-peer messages. Nothing is saved to a server or this device.",
-                color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
-            if (messages.isNotEmpty()) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(chatScroll).padding(horizontal = 12.dp, vertical = 12.dp)) {
+            if (messages.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top = 54.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Lock, null, tint = Violet, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text("Temporary chat", color = fg, fontWeight = FontWeight.Bold)
+                    Text("Peer-to-peer messages. Nothing is saved to a server or this device.", color = muted, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 17.sp)
+                }
+            } else {
                 messages.forEach { msg ->
-                    if (msg.voiceBytes != null) {
-                        Button(onClick = {
-                            runCatching {
-                                val file = File(context.cacheDir, "nexa-play-${System.currentTimeMillis()}.m4a")
-                                file.writeBytes(msg.voiceBytes)
-                                val player = MediaPlayer().apply {
-                                    setDataSource(file.absolutePath)
-                                    setOnCompletionListener { it.release(); file.delete() }
-                                    prepare(); start()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (msg.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+                        Column(
+                            Modifier.widthIn(max = 270.dp).clip(
+                                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (msg.mine) 18.dp else 5.dp, bottomEnd = if (msg.mine) 5.dp else 18.dp)
+                            ).background(if (msg.mine) Color(0xFF365DCE) else Color(0xFF202B3B)).padding(9.dp)
+                        ) {
+                            if (msg.voiceBytes != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { runCatching {
+                                        val file = File(context.cacheDir, "nexa-play-${System.currentTimeMillis()}.m4a")
+                                        file.writeBytes(msg.voiceBytes)
+                                        MediaPlayer().apply { setDataSource(file.absolutePath); setOnCompletionListener { it.release(); file.delete() }; prepare(); start() }
+                                    } }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.PlayArrow, null, tint = Color.White) }
+                                    Text("Voice message", color = Color.White, fontSize = 13.sp)
                                 }
+                            } else if (msg.imageBytes != null) {
+                                val bitmap = remember(msg.imageBytes) { BitmapFactory.decodeByteArray(msg.imageBytes, 0, msg.imageBytes.size) }
+                                if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = msg.body, modifier = Modifier.widthIn(max = 245.dp).heightIn(max = 230.dp).clip(RoundedCornerShape(12.dp)))
+                            } else {
+                                Text(msg.body, color = Color.White, fontSize = 14.sp, lineHeight = 19.sp)
                             }
-                        }, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Default.PlayArrow, null)
-                            Text("Voice message")
                         }
-                    } else if (msg.imageBytes != null) {
-                        val bitmap = remember(msg.imageBytes) { BitmapFactory.decodeByteArray(msg.imageBytes, 0, msg.imageBytes.size) }
-                        if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = msg.body,
-                            modifier = Modifier.padding(6.dp).widthIn(max = 250.dp).heightIn(max = 240.dp)
-                                .clip(RoundedCornerShape(14.dp)))
-                    } else {
-                        Text(msg.body, color = fg, modifier = Modifier.padding(6.dp)
-                            .clip(RoundedCornerShape(12.dp)).background(Panel2).padding(10.dp))
                     }
                 }
             }
@@ -837,27 +826,17 @@ private fun ChatScreen(
             IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Default.Add, null, tint = muted) }
             IconButton(onClick = {
                 if (recording) {
-                    runCatching { recorder?.stop() }
-                    recorder?.release(); recorder = null; recording = false
+                    runCatching { recorder?.stop() }; recorder?.release(); recorder = null; recording = false
                     val file = recordFile
-                    if (file != null && file.exists()) {
-                        runCatching { val bytes = file.readBytes(); if (bytes.size <= 3 * 1024 * 1024) onSendFile("Voice message", "audio/mp4", bytes) }
-                        file.delete()
-                    }
+                    if (file != null && file.exists()) { runCatching { val bytes = file.readBytes(); if (bytes.size <= 3 * 1024 * 1024) onSendFile("Voice message", "audio/mp4", bytes) }; file.delete() }
                     recordFile = null
-                } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    recordPermission.launch(Manifest.permission.RECORD_AUDIO)
                 } else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
             }) { Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, null, tint = if (recording) Color(0xFFFF4058) else muted) }
-            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-            IconButton(onClick = {
-                if (draft.isNotBlank()) { onSend(draft.trim()); draft = "" }
-            }) { Icon(Icons.Default.Send, null, tint = Aqua) }
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, singleLine = true, shape = RoundedCornerShape(18.dp))
+            IconButton(onClick = { if (draft.isNotBlank()) { onSend(draft.trim()); draft = "" } }) { Icon(Icons.Default.Send, null, tint = Aqua) }
         }
     }
 }
-
 @Composable
 private fun CallScreen(
     contact: Contact, incoming: Boolean, video: Boolean, status: String,
