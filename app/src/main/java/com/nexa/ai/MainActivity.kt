@@ -70,7 +70,7 @@ private val Violet = Color(0xFF742BFF)
 private val Muted = Color(0xFF91A0B5)
 
 private data class Contact(val id: String, val name: String, val about: String = "", val presence: String = "offline", val avatarUrl: String = "", val gender: String = "", val age: Int = 0, val genderVerified: Boolean = false, val locationVerified: Boolean = false, val countryCode: String = "", val countryName: String = "")
-private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "", val status: String = "sent")
+private data class ChatMessage(val body: String, val mine: Boolean, val imageBytes: ByteArray? = null, val voiceBytes: ByteArray? = null, val timestamp: Long = System.currentTimeMillis(), val messageId: String = "", val mimeType: String = "", val status: String = "sent", val translatedBody: String? = null)
 
 private object LocalProfile {
     private const val PREFS = "nexa_local_profile"
@@ -342,12 +342,24 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         val body = payload.optString("text").ifBlank {
                             attachment?.optString("name").orEmpty().ifBlank { "Attachment" }
                         }
-                        liveMessages.getOrPut(from) { mutableStateListOf() }.add(
-                            ChatMessage(body, false,
-                                if (mime.startsWith("image/")) bytes else null,
-                                if (mime.startsWith("audio/")) bytes else null,
-                                messageId = event.optString("id"), mimeType = mime, status = if (selectedContact?.id == from) "read" else event.optString("status", "delivered"))
-                        )
+                        val incomingId = event.optString("id")
+                        val incomingList = liveMessages.getOrPut(from) { mutableStateListOf() }
+                        incomingList.add(ChatMessage(body, false,
+                            if (mime.startsWith("image/")) bytes else null,
+                            if (mime.startsWith("audio/")) bytes else null,
+                            messageId = incomingId, mimeType = mime,
+                            status = if (selectedContact?.id == from) "read" else event.optString("status", "delivered")))
+                        val targetLanguage = LocalProfile.translationLanguage(context)
+                        if (targetLanguage.isNotBlank() && mime.isBlank() && body.isNotBlank()) {
+                            Thread {
+                                val translated = NexaAuth.translateIncoming(context, body, targetLanguage, LocalProfile.serverUrl(context))
+                                if (!translated.isNullOrBlank()) mainHandler.post {
+                                    val current = liveMessages[from]
+                                    val index = current?.indexOfFirst { it.messageId == incomingId } ?: -1
+                                    if (index >= 0) current?.set(index, current[index].copy(translatedBody = translated))
+                                }
+                            }.start()
+                        }
                         if (selectedContact?.id == from) signalingRef[0]?.markChatRead(from)
                         val sender = contacts.firstOrNull { it.id == from }?.name ?: "New message"
                         if (selectedContact?.id != from) NexaAlerts.post(context, "messages", sender, body)
@@ -1106,6 +1118,11 @@ private fun ChatScreen(
                                 if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = msg.body, modifier = Modifier.widthIn(max = 245.dp).heightIn(max = 230.dp).clip(RoundedCornerShape(12.dp)))
                             } else {
                                 Text(msg.body, color = Color.White, fontSize = 14.sp, lineHeight = 19.sp)
+                                if (!msg.mine && !msg.translatedBody.isNullOrBlank()) {
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(msg.translatedBody, color = Color(0xFFE4D9FF), fontSize = 13.sp, lineHeight = 18.sp)
+                                    Text("Translated", color = Color(0xFFBCA7FF), fontSize = 9.sp)
+                                }
                             }
                             if (msg.mine) Text(when (msg.status) { "read" -> "Seen"; "delivered" -> "Delivered"; else -> "Sent" }, color = Color.White.copy(alpha = 0.72f), fontSize = 9.sp, modifier = Modifier.align(Alignment.End))
                         }
