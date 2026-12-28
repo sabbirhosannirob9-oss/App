@@ -638,10 +638,10 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         serverUrl = serverUrl, signalState = signalState,
                         onServerUrlChange = { serverUrl = it; LocalProfile.saveServerUrl(context, it) },
                         onDisconnect = { signaling.close(); signalState = "Offline" },
-                        onSave = { name, about, gender, age, avatarUri ->
+                        onSave = { name, about, gender, age, avatarUri, presetAvatar ->
                             Thread {
                                 val result = runCatching {
-                                    val avatarUrl = if (avatarUri != null) NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)) else profileAvatar
+                                    val avatarUrl = when { avatarUri != null -> NexaAuth.uploadAvatar(context, compressAvatar(context, avatarUri)); presetAvatar != null -> "nexa-avatar://$presetAvatar"; else -> profileAvatar }
                                     NexaAuth.upsertProfile(context, name, about, gender, age, avatarUrl, online, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                                     LocalProfile.save(context, name, about, gender, age, avatarUrl)
                                     avatarUrl
@@ -1333,7 +1333,7 @@ private fun ProfileScreen(
     online: Boolean, dark: Boolean, fg: Color, muted: Color, onSignedOut: () -> Unit,
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
-    onSave: (String, String, String, Int, Uri?) -> Unit,
+    onSave: (String, String, String, Int, Uri?, Int?) -> Unit,
     onGenderVerification: () -> Unit, onLocationVerification: () -> Unit,
     verificationStatuses: Map<String, String>, verificationMessage: String, padding: PaddingValues
 ) {
@@ -1359,7 +1359,7 @@ private fun ProfileScreen(
     if (showEditAccount) {
         EditAccountScreen(name, about, gender, age, avatarUrl, fg, muted, panel,
             onBack = { showEditAccount = false },
-            onSave = { n, a, g, years, photo -> onSave(n, a, g, years, photo); showEditAccount = false })
+            onSave = { n, a, g, years, photo, preset -> onSave(n, a, g, years, photo, preset); showEditAccount = false })
         return
     }
     if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
@@ -1545,15 +1545,16 @@ private fun ProfileScreen(
 private fun EditAccountScreen(
     name: String, about: String, gender: String, age: Int, avatarUrl: String,
     fg: Color, muted: Color, panel: Color, onBack: () -> Unit,
-    onSave: (String, String, String, Int, Uri?) -> Unit
+    onSave: (String, String, String, Int, Uri?, Int?) -> Unit
 ) {
     var editName by remember { mutableStateOf(name) }
     var editAbout by remember { mutableStateOf(about) }
     var editGender by remember { mutableStateOf(gender) }
     var editAge by remember { mutableStateOf(age.toString()) }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedPreset by remember(avatarUrl) { mutableIntStateOf(avatarUrl.substringAfter("nexa-avatar://", "").toIntOrNull()?.coerceIn(1, 16) ?: 0) }
     var genderExpanded by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { avatarUri = it }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> avatarUri = uri; if (uri != null) selectedPreset = 0 }
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(22.dp)) {
         TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text(" Back") }
         Text("Edit account", color = fg, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -1561,12 +1562,28 @@ private fun EditAccountScreen(
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (avatarUri != null) AvatarView("", editName, 82.dp, localUri = avatarUri, gender = editGender)
-            else AvatarView(avatarUrl, editName, 82.dp, gender = editGender)
+            else AvatarView(if (selectedPreset in 1..16) "nexa-avatar://$selectedPreset" else avatarUrl, editName, 82.dp, gender = editGender)
             Spacer(Modifier.width(15.dp))
             Column {
                 Text("Profile photo", color = fg, fontWeight = FontWeight.SemiBold)
                 Text("Choose a photo from your phone gallery.", color = muted, fontSize = 11.sp)
-                TextButton(onClick = { picker.launch("image/*") }) { Text(if (avatarUri == null && avatarUrl.isBlank()) "Choose avatar" else "Change photo") }
+                TextButton(onClick = { picker.launch("image/*") }) { Text("Choose photo") }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Choose a Nexa avatar", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Spacer(Modifier.height(9.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            (1..16).toList().chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { avatarId ->
+                        Box(Modifier.size(64.dp).clip(CircleShape)
+                            .then(if (avatarUri == null && selectedPreset == avatarId) Modifier.border(2.dp, Aqua, CircleShape).padding(3.dp) else Modifier)
+                            .clickable { selectedPreset = avatarId; avatarUri = null }) {
+                            NexaPresetAvatar(avatarId, Modifier.fillMaxSize().clip(CircleShape))
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -1610,7 +1627,7 @@ private fun EditAccountScreen(
         Spacer(Modifier.height(22.dp))
         Button(onClick = {
             val years = editAge.toIntOrNull()
-            if (editName.isNotBlank() && years != null && years in 18..99) onSave(editName.trim(), editAbout.trim(), editGender, years, avatarUri)
+            if (editName.isNotBlank() && years != null && years in 18..99) onSave(editName.trim(), editAbout.trim(), editGender, years, avatarUri, selectedPreset.takeIf { it in 1..16 })
         }, enabled = editName.isNotBlank() && editAge.toIntOrNull()?.let { it in 18..99 } == true,
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp)) { Text("Save changes") }
     }
