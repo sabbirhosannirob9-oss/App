@@ -1364,8 +1364,9 @@ private fun ProfileScreen(
     }
     if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
     val profileScroll = rememberScrollState()
-    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(profileScroll).padding(20.dp)) {
-        CollapsingPageHeader("Your profile", "Manage your account and privacy", Icons.Default.PersonOutline, fg, muted, profileScroll.value, panel)
+    Column(Modifier.fillMaxSize().padding(padding)) {
+        CollapsingPageHeader("Your profile", "Manage your account and privacy", Icons.Default.PersonOutline, fg, muted, 0, panel)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(profileScroll).padding(20.dp)) {
         Spacer(Modifier.height(14.dp))
         Text("Verification center", color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text("Badges appear only after a moderator approves your request.", color = muted, fontSize = 11.sp)
@@ -1538,6 +1539,7 @@ private fun ProfileScreen(
             color = muted, fontSize = 11.sp, lineHeight = 17.sp)
         Spacer(Modifier.height(16.dp))
         Text("Nexa Connect • Android", color = muted, fontSize = 10.sp)
+        }
     }
 }
 
