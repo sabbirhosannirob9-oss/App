@@ -1086,7 +1086,7 @@ private fun ActiveScreen(
                         if (user.countryCode.isNotBlank()) CountryFlag(user.countryCode, 17.dp)
                         Text(user.countryName.ifBlank { "Country unavailable" }, color = muted, fontSize = 10.sp, maxLines = 1)
                     }
-remove old country rows                }
+                }
                 TextButton(onClick = { onConnect(user) }) { Text("Connect", fontSize = 11.sp) }
             }
         }
