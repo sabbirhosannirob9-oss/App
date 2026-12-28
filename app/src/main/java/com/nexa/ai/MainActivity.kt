@@ -166,6 +166,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     var profileSaving by remember { mutableStateOf(false) }
     var profileSaveError by remember { mutableStateOf("") }
     var online by remember { mutableStateOf(LocalProfile.isDiscoverable(context)) }
+    var verifiedOnly by remember { mutableStateOf(false) }
     var dark by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf("Discover") }
     var genderFilter by remember { mutableStateOf("Everyone") }
@@ -645,6 +646,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         name = profileName, about = profileAbout, gender = profileGender, age = profileAge,
                         avatarUrl = profileAvatar, online = online, onSignedOut = onSignedOut,
                         dark = dark, fg = fg, muted = secondary, panel = panel,
+                        verifiedOnly = verifiedOnly, onVerifiedOnlyChange = { verifiedOnly = it },
                         onOnlineChange = { visible ->
                             online = visible
                             LocalProfile.saveDiscoverable(context, visible)
@@ -690,7 +692,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     else -> ActiveScreen(
                         name = profileName, online = online, fg = fg, muted = secondary,
                         panel = panel, padding = padding, users = activeUsers.toList(),
-                        signalState = signalState, genderFilter = genderFilter,
+                        signalState = signalState, genderFilter = genderFilter, verifiedOnly = verifiedOnly,
                         onGenderFilterChange = { genderFilter = it },
                         onConnect = { signaling.requestConnection(it.id) },
                         onOnlineChange = { online = it }
@@ -1016,13 +1018,10 @@ private fun ProfileSetupScreen(
 private fun ActiveScreen(
     name: String, online: Boolean, fg: Color, muted: Color, panel: Color,
     padding: PaddingValues, users: List<Contact>, signalState: String,
-    genderFilter: String, onGenderFilterChange: (String) -> Unit,
+    genderFilter: String, verifiedOnly: Boolean, onGenderFilterChange: (String) -> Unit,
     onConnect: (Contact) -> Unit, onOnlineChange: (Boolean) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var verifiedOnly by remember { mutableStateOf(false) }
     val filteredUsers = users.filter { user ->
-        user.name.contains(query, ignoreCase = true) &&
             when (genderFilter) {
                 "Women" -> user.gender.equals("Woman", true)
                 "Men" -> user.gender.equals("Man", true)
@@ -1035,35 +1034,14 @@ private fun ActiveScreen(
     LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         stickyHeader {
-            CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, 0, panel)
-        }
-        item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(panel).padding(15.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Your visibility", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(if (online) "You appear online by default" else "You are hidden from discovery",
-                        color = muted, fontSize = 10.sp)
+            Column(Modifier.fillMaxWidth().background(Ink).padding(bottom = 8.dp)) {
+                CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, 0, panel)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Everyone", "Women", "Men", "Non-binary").forEach { option ->
+                        FilterChip(selected = genderFilter == option, onClick = { onGenderFilterChange(option) },
+                            label = { Text(option, fontSize = 11.sp) }, leadingIcon = if (genderFilter == option) ({ Icon(Icons.Default.Check, null, modifier = Modifier.size(15.dp)) }) else null)
+                    }
                 }
-                Switch(checked = online, onCheckedChange = onOnlineChange)
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Everyone", "Women", "Men", "Non-binary").forEach { option ->
-                    FilterChip(selected = genderFilter == option, onClick = { onGenderFilterChange(option) },
-                        label = { Text(option, fontSize = 11.sp) }, leadingIcon = if (genderFilter == option) ({ Icon(Icons.Default.Check, null, modifier = Modifier.size(15.dp)) }) else null)
-                }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Verified profiles only", color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Both gender and location approved", color = muted, fontSize = 10.sp)
-                }
-                Switch(checked = verifiedOnly, onCheckedChange = { verifiedOnly = it })
             }
         }
         item {
@@ -1074,12 +1052,6 @@ private fun ActiveScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("Find a random stranger")
             }
-        }
-        item {
-            OutlinedTextField(value = query, onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Search people") }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                shape = RoundedCornerShape(16.dp))
         }
         if (users.isEmpty()) item {
             EmptyState(if (online) "No one online yet" else "You are offline",
@@ -1348,7 +1320,8 @@ private fun ChatScreen(
 @Composable
 private fun ProfileScreen(
     name: String, about: String, gender: String, age: Int, avatarUrl: String,
-    online: Boolean, dark: Boolean, fg: Color, muted: Color, onSignedOut: () -> Unit,
+    online: Boolean, dark: Boolean, verifiedOnly: Boolean, onVerifiedOnlyChange: (Boolean) -> Unit,
+    fg: Color, muted: Color, onSignedOut: () -> Unit,
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
     onSave: (String, String, String, Int, Uri?, Int?) -> Unit,
@@ -1440,13 +1413,25 @@ private fun ProfileScreen(
                 Text(if (online) "Visible as active" else "Hidden from Discover", color = if (online) Aqua else muted, fontSize = 10.sp)
                 Text("Gender-based avatar", color = muted, fontSize = 10.sp)
             }
-            Switch(checked = online, onCheckedChange = onOnlineChange)
         }
         Spacer(Modifier.height(15.dp))
         Button(onClick = { showEditAccount = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Icon(Icons.Default.Edit, null); Spacer(Modifier.width(8.dp)); Text("Edit account")
         }
         Spacer(Modifier.height(18.dp))
+        Text("Settings", color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Discovery", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Your visibility", color = fg, fontSize = 12.sp); Text(if (online) "You appear online by default" else "Hidden from Discover", color = muted, fontSize = 10.sp) }
+                Switch(checked = online, onCheckedChange = onOnlineChange)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Verified profiles only", color = fg, fontSize = 12.sp); Text("Both gender and location approved", color = muted, fontSize = 10.sp) }
+                Switch(checked = verifiedOnly, onCheckedChange = onVerifiedOnlyChange)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Text("Message translation", color = fg, fontWeight = FontWeight.Bold)
         Text("Incoming text is translated when supported. Original text always stays visible if translation fails. Text is sent securely to the translation provider only when this setting is enabled; photos and voice notes are not translated.", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(8.dp))
