@@ -706,7 +706,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     )
                     else -> ActiveScreen(
                         name = profileName, online = online, fg = fg, muted = secondary,
-                        panel = panel, padding = padding, users = activeUsers.toList(),
+                        panel = panel, background = bg, padding = padding, users = activeUsers.toList(),
                         signalState = signalState, genderFilter = genderFilter, verifiedOnly = verifiedOnly,
                         onGenderFilterChange = { genderFilter = it },
                         onConnect = { signaling.requestConnection(it.id) },
@@ -1031,7 +1031,7 @@ private fun ProfileSetupScreen(
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun ActiveScreen(
-    name: String, online: Boolean, fg: Color, muted: Color, panel: Color,
+    name: String, online: Boolean, fg: Color, muted: Color, panel: Color, background: Color,
     padding: PaddingValues, users: List<Contact>, signalState: String,
     genderFilter: String, verifiedOnly: Boolean, onGenderFilterChange: (String) -> Unit,
     onConnect: (Contact) -> Unit, onOnlineChange: (Boolean) -> Unit
@@ -1049,7 +1049,7 @@ private fun ActiveScreen(
     LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         stickyHeader {
-            Column(Modifier.fillMaxWidth().background(Ink).padding(bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().background(background).padding(bottom = 8.dp)) {
                 CollapsingPageHeader("Discover", "Meet new people. Start a conversation.", Icons.Default.Explore, fg, muted, 0, panel)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Everyone", "Women", "Men", "Non-binary").forEach { option ->
@@ -1057,15 +1057,6 @@ private fun ActiveScreen(
                             label = { Text(option, fontSize = 11.sp) }, leadingIcon = if (genderFilter == option) ({ Icon(Icons.Default.Check, null, modifier = Modifier.size(15.dp)) }) else null)
                     }
                 }
-            }
-        }
-        item {
-            Button(onClick = { filteredUsers.randomOrNull()?.let(onConnect) },
-                enabled = filteredUsers.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(15.dp)) {
-                Icon(Icons.Default.Shuffle, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Find a random stranger")
             }
         }
         if (users.isEmpty()) item {
@@ -1078,9 +1069,9 @@ private fun ActiveScreen(
                 Icons.Default.FilterAltOff, fg, muted)
         }
         items(filteredUsers, key = { it.id }) { user ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(panel).padding(14.dp),
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(panel).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                AvatarView(user.avatarUrl, user.name, 62.dp, gender = user.gender)
+                AvatarView(user.avatarUrl, user.name, 52.dp, gender = user.gender)
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(user.name, color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
@@ -1088,20 +1079,15 @@ private fun ActiveScreen(
                         Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF39D98A)))
                         Text("Online", color = Color(0xFF39D98A), fontSize = 10.sp)
                     }
-                    Text(listOf(user.gender.takeIf { it.isNotBlank() }, user.age.takeIf { it > 0 }?.let { "$it years" }).filterNotNull().joinToString(" · "),
-                        color = muted, fontSize = 11.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (user.countryCode.isNotBlank()) CountryFlag(user.countryCode, 20.dp)
-                        Text(user.countryName.ifBlank { "Location not verified" }, color = muted, fontSize = 10.sp, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        val genderMark = when { user.gender.equals("Woman", true) -> "♀"; user.gender.equals("Man", true) -> "♂"; user.gender.equals("Non-binary", true) -> "⚧"; else -> "" }
+                        if (genderMark.isNotBlank()) Text(genderMark, color = muted, fontSize = 12.sp)
+                        if (user.age > 0) Text(user.age.toString(), color = muted, fontSize = 10.sp)
+                        if (user.countryCode.isNotBlank()) CountryFlag(user.countryCode, 17.dp)
+                        Text(user.countryName.ifBlank { "Country unavailable" }, color = muted, fontSize = 10.sp, maxLines = 1)
                     }
-                    val verificationLabels = listOfNotNull(
-                        "Gender verified".takeIf { user.genderVerified },
-                        "Location verified".takeIf { user.locationVerified }
-                    )
-                    if (verificationLabels.isNotEmpty()) Text(verificationLabels.joinToString(" · "), color = Aqua, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Button(onClick = { onConnect(user) }, shape = RoundedCornerShape(13.dp),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) { Text("Connect", fontSize = 11.sp) }
+remove old country rows                }
+                TextButton(onClick = { onConnect(user) }) { Text("Connect", fontSize = 11.sp) }
             }
         }
         item {
@@ -1392,18 +1378,6 @@ private fun ProfileScreen(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Badge, null, tint = Aqua)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("Gender verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Submit a private document for human review. Never visible on your public profile.", color = muted, fontSize = 10.sp)
-                Text("Status: " + (verificationStatuses["gender"] ?: "Not submitted").replaceFirstChar { it.uppercase() },
-                    color = if (verificationStatuses["gender"] == "approved") Aqua else muted, fontSize = 10.sp)
-            }
-            TextButton(onClick = onGenderVerification, enabled = verificationStatuses["gender"] != "pending") { Text("Submit") }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(panel).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.LocationOn, null, tint = Aqua)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("Location verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -1677,10 +1651,7 @@ private fun CollapsingPageHeader(
                     Text(subtitle, color = muted, fontSize = 11.sp, maxLines = 1)
                 }
             }
-            Box(Modifier.size(42.dp - (progress * 7f).dp).clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(Violet, Aqua))), Alignment.Center) {
-                Icon(icon, null, tint = Ink, modifier = Modifier.size(22.dp - (progress * 3f).dp))
-            }
+            Icon(icon, null, tint = Aqua, modifier = Modifier.size(23.dp - (progress * 3f).dp))
         }
     }
 }
