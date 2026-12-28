@@ -100,7 +100,7 @@ function sendUser(userId, value) {
   if (user) send(user.ws, value);
 }
 function publicProfile(user) {
-  return { id: user.profile.id, name: user.profile.name, about: user.profile.about || "" };
+  return { id: user.profile.id, name: user.profile.name, about: user.profile.about || "", avatarUrl: user.profile.avatarUrl || "", gender: user.profile.gender || "", countryCode: user.profile.countryCode || "", countryName: user.profile.countryName || "" };
 }
 function visibleUsers(exceptId = "") {
   return [...onlineUsers.values()]
@@ -160,7 +160,11 @@ async function handlePeerMessage(ws, data) {
       old.ws.close(4001, "Profile connected elsewhere");
     }
     ws.userId = id;
-    onlineUsers.set(id, { ws, profile: { id, name, about }, status: "online", awaySince: 0 });
+    const avatarUrl = String(data.profile?.avatarUrl || "").slice(0, 2048);
+    const gender = String(data.profile?.gender || "").slice(0, 32);
+    const countryCode = String(data.profile?.countryCode || "").toUpperCase().slice(0, 2);
+    const countryName = String(data.profile?.countryName || "").slice(0, 80);
+    onlineUsers.set(id, { ws, profile: { id, name, about, avatarUrl, gender, countryCode, countryName }, status: "online", awaySince: 0 });
     send(ws, { type: "registered", profile: { id, name, about }, status: "online" });
     send(ws, { type: "presence-list", users: visibleUsers(id) });
     broadcastPresence();
@@ -195,6 +199,10 @@ async function handlePeerMessage(ws, data) {
     if (!name) return send(ws, { type: "error", code: "INVALID_PROFILE" });
     self.profile.name = name;
     self.profile.about = String(data.profile?.about || "").trim().slice(0, 100);
+    self.profile.avatarUrl = String(data.profile?.avatarUrl || "").slice(0, 2048);
+    self.profile.gender = String(data.profile?.gender || "").slice(0, 32);
+    self.profile.countryCode = String(data.profile?.countryCode || "").toUpperCase().slice(0, 2);
+    self.profile.countryName = String(data.profile?.countryName || "").slice(0, 80);
     broadcastPresence();
     return send(ws, { type: "profile-updated" });
   }
