@@ -577,7 +577,24 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         items.forEach { item ->
                             NavigationBarItem(
                                 selected = tab == item.first,
-                                onClick = { tab = item.first },
+                                onClick = {
+    if (item.first == "Discover" && tab == "Discover" && selectedContact == null) {
+        // Re-register the current session to receive a fresh presence-list.
+        Thread {
+            val token = NexaAuth.accessToken(context)
+            mainHandler.post {
+                if (token.isNotBlank() && serverUrl.isNotBlank()) {
+                    activeUsers.clear()
+                    signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, token)
+                } else {
+                    signalState = "Sign in again to refresh online people"
+                }
+            }
+        }.start()
+    } else {
+        tab = item.first
+    }
+},
                                 icon = { Icon(item.second, contentDescription = item.third) },
                                 label = { Text(item.third, fontSize = 10.sp, fontWeight = if (tab == item.first) FontWeight.SemiBold else FontWeight.Normal) }
                             )
