@@ -348,7 +348,8 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             val id = item.optString("id")
                             val old = existingProfiles[id]
                             activeUsers.add(Contact(id, item.optString("name"), item.optString("about"), item.optString("status", "online"),
-                                old?.avatarUrl.orEmpty(), old?.gender.orEmpty(), old?.age ?: 0))
+                                item.optString("avatarUrl").ifBlank { old?.avatarUrl.orEmpty() }, item.optString("gender").ifBlank { old?.gender.orEmpty() }, old?.age ?: 0,
+                                countryCode = item.optString("countryCode").ifBlank { old?.countryCode.orEmpty() }, countryName = item.optString("countryName").ifBlank { old?.countryName.orEmpty() }))
                         }
                     }
                     "incoming-connect-request" -> {
@@ -518,7 +519,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 val token = NexaAuth.accessToken(context)
                 mainHandler.post {
                     if (token.isNotBlank()) {
-                        signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, token)
+                        signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, token, profileAvatar, profileGender, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                     } else {
                         signalState = "Sign in again to reconnect securely"
                     }
@@ -684,7 +685,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                     result.onSuccess { avatarUrl ->
                                         profileName = name; profileAbout = about; profileGender = gender
                                         profileAge = age; profileAvatar = avatarUrl
-                                        signaling.updateProfile(name, about)
+                                        signaling.updateProfile(name, about, avatarUrl, gender, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                                     }
                                 }
                             }.start()
