@@ -468,14 +468,27 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
     val activeIds = activeUsers.map { it.id }.distinct()
     LaunchedEffect(activeIds) {
         if (activeIds.isNotEmpty()) {
-            val profiles = runCatching { withContext(Dispatchers.IO) { NexaAuth.discoverProfiles(context, activeIds) } }.getOrDefault(emptyList())
-            val presenceById = activeUsers.associateBy { it.id }
-            val enriched = profiles.map { profile ->
-                val presence = presenceById[profile.id]?.presence ?: "offline"
-                Contact(profile.id, profile.name, profile.about, presence, profile.avatarUrl, profile.gender, profile.age, profile.genderVerified, profile.locationVerified, profile.countryCode, profile.countryName)
+            val presenceSnapshot = activeUsers.associateBy { it.id }
+            val profiles = runCatching {
+                withContext(Dispatchers.IO) { NexaAuth.discoverProfiles(context, activeIds) }
+            }.getOrDefault(emptyList())
+            val profilesById = profiles.associateBy { it.id }
+            // Keep the live presence entries visible while profile metadata is loading or unavailable.
+            // A failed/empty Supabase profile lookup must never erase a user who is online on signaling.
+            val enriched = activeIds.mapNotNull { id ->
+                val live = presenceSnapshot[id] ?: return@mapNotNull null
+                val profile = profilesById[id]
+                if (profile == null) live else Contact(
+                    profile.id, profile.name.ifBlank { live.name }, profile.about.ifBlank { live.about },
+                    live.presence, profile.avatarUrl.ifBlank { live.avatarUrl }, profile.gender.ifBlank { live.gender },
+                    profile.age.takeIf { it > 0 } ?: live.age, profile.genderVerified, profile.locationVerified,
+                    profile.countryCode.ifBlank { live.countryCode }, profile.countryName.ifBlank { live.countryName }
+                )
             }
-            activeUsers.clear()
-            activeUsers.addAll(enriched)
+            if (enriched.isNotEmpty()) {
+                activeUsers.clear()
+                activeUsers.addAll(enriched)
+            }
         }
     }
 
