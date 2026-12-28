@@ -24,7 +24,7 @@ class SignalingClient(
         .build()
     @Volatile private var socket: WebSocket? = null
 
-    fun connect(url: String, id: String, name: String, about: String, accessToken: String) {
+    fun connect(url: String, id: String, name: String, about: String, accessToken: String, avatarUrl: String = "", gender: String = "", countryCode: String = "", countryName: String = "") {
         close()
         if (!url.startsWith("wss://") && !url.startsWith("ws://")) {
             onState("Invalid signaling URL")
@@ -38,7 +38,9 @@ class SignalingClient(
                 onState("Connected")
                 webSocket.send(JSONObject()
                     .put("type", "register")
-                    .put("profile", JSONObject().put("id", id).put("name", name).put("about", about))
+                    .put("profile", JSONObject().put("id", id).put("name", name).put("about", about)
+                        .put("avatarUrl", avatarUrl).put("gender", gender)
+                        .put("countryCode", countryCode).put("countryName", countryName))
                     .toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -79,9 +81,10 @@ class SignalingClient(
         if (status != "online" && status != "away") return
         send(JSONObject().put("type", "app-state").put("status", status))
     }
-    fun updateProfile(name: String, about: String) {
+    fun updateProfile(name: String, about: String, avatarUrl: String = "", gender: String = "", countryCode: String = "", countryName: String = "") {
         send(JSONObject().put("type", "profile-update")
-            .put("profile", JSONObject().put("name", name).put("about", about)))
+            .put("profile", JSONObject().put("name", name).put("about", about).put("avatarUrl", avatarUrl)
+                .put("gender", gender).put("countryCode", countryCode).put("countryName", countryName)))
     }
     fun requestConnection(userId: String) {
         send(JSONObject().put("type", "connect-request").put("to", userId))
