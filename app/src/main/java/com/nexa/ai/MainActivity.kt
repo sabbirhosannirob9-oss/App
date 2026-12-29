@@ -238,11 +238,12 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             // A fresh, accurate, non-mock GPS fix verifies location automatically.
                             // No admin review request is created for GPS.
                             NexaAuth.saveAutomaticLocationVerification(context, countryCode, countryName)
-                            NexaAuth.verificationStatuses(context)
+                            NexaAuth.verificationStatuses(context) to (countryCode to countryName)
                         }
                         mainHandler.post {
-                            result.onSuccess {
-                                    verificationStatuses = it
+                            result.onSuccess { (statuses, detectedCountry) ->
+                                    verificationStatuses = statuses
+                                    val (countryCode, countryName) = detectedCountry
                                     val flag = countryCode.map { ch -> String(Character.toChars(0x1F1E6 + (ch - 'A'))) }.joinToString("")
                                     verificationMessage = "$flag $countryName detected — GPS location verified automatically."
                                 }
