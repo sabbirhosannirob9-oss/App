@@ -241,7 +241,11 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                             NexaAuth.verificationStatuses(context)
                         }
                         mainHandler.post {
-                            result.onSuccess { verificationStatuses = it; verificationMessage = "GPS location verified automatically. No admin review needed." }
+                            result.onSuccess {
+                                    verificationStatuses = it
+                                    val flag = countryCode.map { ch -> String(Character.toChars(0x1F1E6 + (ch - 'A'))) }.joinToString("")
+                                    verificationMessage = "$flag $countryName detected — GPS location verified automatically."
+                                }
                                 .onFailure { verificationMessage = it.message ?: "Location verification failed." }
                         }
                     }.start()
@@ -1339,6 +1343,11 @@ private fun ProfileScreen(
         return
     }
     if (showFaceVerification) NexaFaceVerificationDialog(onDismiss = { showFaceVerification = false })
+    val detectedCountryCode = LocalProfile.countryCode(context)
+    val detectedCountryName = LocalProfile.countryName(context)
+    val detectedCountryFlag = detectedCountryCode.takeIf { it.length == 2 }?.uppercase(Locale.ROOT)?.map { ch ->
+        String(Character.toChars(0x1F1E6 + (ch.code - 'A'.code)))
+    }?.joinToString("").orEmpty()
     val profileScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(padding)) {
         CollapsingPageHeader("Your profile", "Manage your account and privacy", Icons.Default.PersonOutline, fg, muted, 0, panel)
@@ -1366,6 +1375,11 @@ private fun ProfileScreen(
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("Location verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Checks your country using GPS; precise coordinates are not shared.", color = muted, fontSize = 10.sp)
+                if (detectedCountryName.isNotBlank() && detectedCountryCode.isNotBlank()) {
+                    Text("$detectedCountryFlag  $detectedCountryName ($detectedCountryCode)", color = Aqua, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                } else {
+                    Text("Current country: Not detected yet", color = Color(0xFFFFB86B), fontSize = 11.sp)
+                }
                 Text("Status: " + when (verificationStatuses["location"]) {
                     "pending" -> "Location check pending — tap Verify to retry"
                     "approved" -> "Approved"
