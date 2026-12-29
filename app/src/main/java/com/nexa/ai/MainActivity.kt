@@ -601,7 +601,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
             mainHandler.post {
                 if (token.isNotBlank() && serverUrl.isNotBlank()) {
                     activeUsers.clear()
-                    signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, token)
+                    signaling.connect(serverUrl, LocalProfile.id(context), profileName, profileAbout, token, profileAvatar, profileGender, LocalProfile.countryCode(context), LocalProfile.countryName(context))
                 } else {
                     signalState = "Sign in again to refresh online people"
                 }
