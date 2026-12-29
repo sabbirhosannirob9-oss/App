@@ -72,6 +72,7 @@ internal fun NexaFaceVerificationDialog(
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var referenceCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var matchResultText by remember { mutableStateOf("Identity match: waiting") }
 
     val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -117,48 +118,13 @@ internal fun NexaFaceVerificationDialog(
                 }
         }
     }
-    // Allow users to take the reference selfie directly with the device camera.
-    val referenceCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap == null) {
-            resultMessage = "Camera capture cancelled. Try again."
-        } else {
-            resultMessage = "Checking your camera selfie…"
-            val options = FaceDetectorOptions.Builder()
-                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
-                .build()
-            val validator = FaceDetection.getClient(options)
-            validator.process(InputImage.fromBitmap(bitmap, 0))
-                .addOnSuccessListener { faces ->
-                    validator.close()
-                    if (faces.size != 1) {
-                        bitmap.recycle()
-                        resultMessage = if (faces.isEmpty()) "No face found. Take a clear, front-facing selfie."
-                        else "More than one face found. Take a selfie with only you."
-                    } else {
-                        referenceBitmap = bitmap
-                        stage = "camera"
-                        savedVerificationStatus = "pending_live_check"
-                        context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
-                            .putString("face_verification_status", savedVerificationStatus)
-                            .putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
-                        resultMessage = "Reference selfie ready. Allow camera access for the live liveness check."
-                    }
-                }
-                .addOnFailureListener {
-                    validator.close()
-                    bitmap.recycle()
-                    resultMessage = "Could not check the camera selfie. Please try again."
-                }
-        }
-    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraGranted = granted
         if (!granted) resultMessage = "Camera permission is required for the live check."
     }
 
     LaunchedEffect(stage, cameraGranted) {
-        if (stage == "camera" && !cameraGranted) {
+        if ((stage == "camera" || stage == "reference_camera") && !cameraGranted) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -207,7 +173,7 @@ internal fun NexaFaceVerificationDialog(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { referenceCamera.launch(null) }, modifier = Modifier.fillMaxWidth(),
+                    Button(onClick = { stage = "reference_camera" }, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = FaceViolet), shape = RoundedCornerShape(13.dp)) {
                         Icon(Icons.Default.PhotoCamera, null)
                         Spacer(Modifier.width(7.dp))
@@ -219,6 +185,96 @@ internal fun NexaFaceVerificationDialog(
                         Icon(Icons.Default.PhotoLibrary, null)
                         Spacer(Modifier.width(7.dp))
                         Text("Choose from gallery")
+                    }
+                    if (stage == "reference_camera") {
+                        Spacer(Modifier.height(10.dp))
+                        if (cameraGranted) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)),
+                                factory = { ctx ->
+                                    val previewView = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+                                    val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                                    providerFuture.addListener({
+                                        runCatching {
+                                            val provider = providerFuture.get()
+                                            cameraProvider = provider
+                                            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                                            val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                                            referenceCapture = capture
+                                            provider.unbindAll()
+                                            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, preview, capture)
+                                        }.onFailure { error ->
+                                            resultMessage = "Front camera could not start: " + (error.message ?: "camera unavailable")
+                                        }
+                                    }, ContextCompat.getMainExecutor(ctx))
+                                    previewView
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val capture = referenceCapture
+                                    if (capture == null) {
+                                        resultMessage = "Camera is still starting. Please wait a moment."
+                                    } else {
+                                        val photoFile = java.io.File(context.cacheDir, "nexa-reference-" + System.currentTimeMillis() + ".jpg")
+                                        val output = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                                        capture.takePicture(output, ContextCompat.getMainExecutor(context),
+                                            object : ImageCapture.OnImageSavedCallback {
+                                                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                                                    val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
+                                                    photoFile.delete()
+                                                    if (bitmap == null) {
+                                                        resultMessage = "Could not read the captured photo. Try again."
+                                                        return
+                                                    }
+                                                    resultMessage = "Checking your camera selfie…"
+                                                    val options = FaceDetectorOptions.Builder()
+                                                        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                                                        .build()
+                                                    val validator = FaceDetection.getClient(options)
+                                                    validator.process(InputImage.fromBitmap(bitmap, 0))
+                                                        .addOnSuccessListener { faces ->
+                                                            validator.close()
+                                                            if (faces.size != 1) {
+                                                                bitmap.recycle()
+                                                                resultMessage = if (faces.isEmpty()) "No face found. Take a clear, front-facing selfie."
+                                                                else "More than one face found. Take a selfie with only you."
+                                                            } else {
+                                                                val ratio = minOf(1f, 900f / maxOf(bitmap.width, bitmap.height).toFloat())
+                                                                referenceBitmap = if (ratio < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true).also { bitmap.recycle() } else bitmap
+                                                                stage = "camera"
+                                                                savedVerificationStatus = "pending_live_check"
+                                                                context.getSharedPreferences("nexa_local_profile", Context.MODE_PRIVATE).edit()
+                                                                    .putString("face_verification_status", savedVerificationStatus)
+                                                                    .putLong("face_verification_updated_at", System.currentTimeMillis()).apply()
+                                                                resultMessage = "Reference selfie ready. Complete the live camera challenge."
+                                                            }
+                                                        }
+                                                        .addOnFailureListener {
+                                                            validator.close()
+                                                            bitmap.recycle()
+                                                            resultMessage = "Could not check the camera selfie. Please try again."
+                                                        }
+                                                }
+                                                override fun onError(exception: ImageCaptureException) {
+                                                    photoFile.delete()
+                                                    resultMessage = "Camera capture failed. Please try again."
+                                                }
+                                            })
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = FaceViolet),
+                                shape = RoundedCornerShape(13.dp)
+                            ) {
+                                Icon(Icons.Default.PhotoCamera, null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("Capture reference selfie")
+                            }
+                        } else {
+                            Text("Allow camera permission to take a reference selfie.", color = Color(0xFF9AAAC0), fontSize = 11.sp)
+                        }
                     }
                 } else {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
