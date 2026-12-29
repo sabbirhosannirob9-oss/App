@@ -709,7 +709,23 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                         panel = panel, background = bg, padding = padding, users = activeUsers.toList(),
                         signalState = signalState, genderFilter = genderFilter, verifiedOnly = verifiedOnly,
                         onGenderFilterChange = { genderFilter = it },
-                        onConnect = { signaling.requestConnection(it.id) },
+                        onConnect = { person ->
+                            // A person already in Connections is the same conversation, not a new connection.
+                            // Reopen the existing chat and fetch its retained server history.
+                            val existing = contacts.firstOrNull { it.id == person.id }
+                            if (existing != null) {
+                                selectedContact = existing.copy(
+                                    name = person.name.ifBlank { existing.name },
+                                    about = person.about.ifBlank { existing.about },
+                                    avatarUrl = person.avatarUrl.ifBlank { existing.avatarUrl },
+                                    gender = person.gender.ifBlank { existing.gender },
+                                    countryCode = person.countryCode.ifBlank { existing.countryCode },
+                                    countryName = person.countryName.ifBlank { existing.countryName }
+                                )
+                            } else {
+                                signaling.requestConnection(person.id)
+                            }
+                        },
                         onOnlineChange = { online = it }
                     )
                 }
