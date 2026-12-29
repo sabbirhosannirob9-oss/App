@@ -123,14 +123,14 @@ private object LocalProfile {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { i ->
                 val item = array.optJSONObject(i) ?: return@mapNotNull null
-                Contact(item.optString("id"), item.optString("name"), item.optString("about"), gender = item.optString("gender"), age = item.optInt("age"))
+                Contact(item.optString("id"), item.optString("name"), item.optString("about"), avatarUrl = item.optString("avatarUrl"), gender = item.optString("gender"), age = item.optInt("age"), countryCode = item.optString("countryCode"), countryName = item.optString("countryName"))
             }
         }.getOrDefault(emptyList())
     }
     fun saveContacts(context: Context, contacts: List<Contact>) {
         val array = JSONArray()
         contacts.forEach { c ->
-            array.put(JSONObject().put("id", c.id).put("name", c.name).put("about", c.about).put("gender", c.gender).put("age", c.age))
+            array.put(JSONObject().put("id", c.id).put("name", c.name).put("about", c.about).put("avatarUrl", c.avatarUrl).put("gender", c.gender).put("age", c.age).put("countryCode", c.countryCode).put("countryName", c.countryName))
         }
         prefs(context).edit().putString("contacts", array.toString()).apply()
     }
@@ -354,13 +354,13 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                     }
                     "incoming-connect-request" -> {
                         val user = event.optJSONObject("user") ?: return@post
-                        val requester = Contact(user.optString("id"), user.optString("name"), user.optString("about"))
+                        val requester = Contact(user.optString("id"), user.optString("name"), user.optString("about"), avatarUrl = user.optString("avatarUrl"), gender = user.optString("gender"), countryCode = user.optString("countryCode"), countryName = user.optString("countryName"))
                         incomingRequests.add(event.optString("requestId") to requester)
                         NexaAlerts.post(context, "connections", "Connection request", "${requester.name} wants to connect with you")
                     }
                     "connection-established" -> {
                         val user = event.optJSONObject("user") ?: return@post
-                        val contact = Contact(user.optString("id"), user.optString("name"), user.optString("about"))
+                        val contact = Contact(user.optString("id"), user.optString("name"), user.optString("about"), avatarUrl = user.optString("avatarUrl"), gender = user.optString("gender"), countryCode = user.optString("countryCode"), countryName = user.optString("countryName"))
                         if (contacts.none { it.id == contact.id }) {
                             contacts = contacts + contact
                             LocalProfile.saveContacts(context, contacts)
