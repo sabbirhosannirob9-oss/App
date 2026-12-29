@@ -200,28 +200,6 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
         }
     }
 
-    // Gender verification must capture a fresh selfie from the camera, not open the gallery.
-    val genderEvidencePicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            verificationMessage = "Uploading private camera photo for manual review…"
-            Thread {
-                val result = runCatching {
-                    val evidenceBytes = compressVerificationBitmap(bitmap)
-                    val path = NexaAuth.uploadVerificationEvidence(context, evidenceBytes, "gender")
-                    NexaAuth.submitVerificationRequest(context, "gender", path,
-                        JSONObject().put("declaredGender", profileGender).put("capture_source", "camera"))
-                    NexaAuth.verificationStatuses(context)
-                }
-                bitmap.recycle()
-                mainHandler.post {
-                    result.onSuccess { verificationStatuses = it; verificationMessage = "Camera selfie submitted for manual gender review." }
-                        .onFailure { verificationMessage = it.message ?: "Gender verification submission failed." }
-                }
-            }.start()
-        } else {
-            verificationMessage = "Camera capture cancelled. Tap Verify to try again."
-        }
-    }
     val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
             verificationMessage = "Checking your approximate location…"
@@ -552,7 +530,6 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                 saveError = profileSaveError,
                 verificationStatuses = verificationStatuses,
                 verificationMessage = verificationMessage,
-                onGenderVerification = { genderEvidencePicker.launch(null) },
                 onLocationVerification = { locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                 onBack = { onboardingStep = 2 },
                 onSave = { name, about, gender, age, avatarUri, selectedPreset ->
@@ -690,8 +667,7 @@ private fun NexaMainApp(onSignedOut: () -> Unit) {
                                 }
                             }.start()
                         },
-                        onGenderVerification = { genderEvidencePicker.launch(null) },
-                        onLocationVerification = {
+                                onLocationVerification = {
                             val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             val coarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                             if (fine || coarse) {
@@ -912,7 +888,7 @@ private fun NexaPresetAvatar(index: Int, modifier: Modifier = Modifier) {
 private fun ProfileSetupScreen(
     fg: Color, muted: Color, panel: Color, saving: Boolean, saveError: String,
     verificationStatuses: Map<String, String>, verificationMessage: String,
-    onGenderVerification: () -> Unit, onLocationVerification: () -> Unit,
+    onLocationVerification: () -> Unit,
     onBack: () -> Unit, onSave: (String, String, String, Int, Uri?, Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -1005,27 +981,19 @@ private fun ProfileSetupScreen(
         Text("Verification", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text("Requests are reviewed before a verified badge is shown.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Badge, null, tint = Aqua)
-            Column(Modifier.weight(1f).padding(start = 9.dp)) {
-                Text("Gender verification", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text("Status: " + (verificationStatuses["gender"] ?: "Not submitted"), color = Muted, fontSize = 10.sp)
-            }
-            TextButton(onClick = onGenderVerification, enabled = verificationStatuses["gender"] != "pending") { Text("Open camera") }
-        }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.LocationOn, null, tint = Aqua)
             Column(Modifier.weight(1f).padding(start = 9.dp)) {
                 Text("Location verification", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Text("Status: " + when (verificationStatuses["location"]) {
-                    "pending" -> "Pending review — waiting for admin approval"
+                    "pending" -> "Location check pending — tap Verify to retry"
                     "approved" -> "Approved"
                     "rejected" -> "Rejected — resubmit after correcting"
                     else -> "Not submitted"
                 }, color = Muted, fontSize = 10.sp)
             }
-            TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
+            TextButton(onClick = onLocationVerification, enabled = true) { Text("Verify") }
         }
         if (verificationMessage.isNotBlank()) Text(verificationMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
         Spacer(Modifier.height(16.dp))
@@ -1342,7 +1310,7 @@ private fun ProfileScreen(
     panel: Color, onOnlineChange: (Boolean) -> Unit, onDarkChange: (Boolean) -> Unit,
     serverUrl: String, signalState: String, onServerUrlChange: (String) -> Unit, onDisconnect: () -> Unit,
     onSave: (String, String, String, Int, Uri?, Int?) -> Unit,
-    onGenderVerification: () -> Unit, onLocationVerification: () -> Unit,
+    onLocationVerification: () -> Unit,
     verificationStatuses: Map<String, String>, verificationMessage: String, padding: PaddingValues
 ) {
     val context = LocalContext.current
@@ -1397,15 +1365,15 @@ private fun ProfileScreen(
             Icon(Icons.Default.LocationOn, null, tint = Aqua)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text("Location verification", color = fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Uses approximate GPS coordinates for private review; never shown to other users.", color = muted, fontSize = 10.sp)
+                Text("Checks your country using GPS; precise coordinates are not shared.", color = muted, fontSize = 10.sp)
                 Text("Status: " + when (verificationStatuses["location"]) {
-                    "pending" -> "Pending review — waiting for admin approval"
+                    "pending" -> "Location check pending — tap Verify to retry"
                     "approved" -> "Approved"
                     "rejected" -> "Rejected — resubmit after correcting"
                     else -> "Not submitted"
                 }, color = if (verificationStatuses["location"] == "approved") Aqua else muted, fontSize = 10.sp)
             }
-            TextButton(onClick = onLocationVerification, enabled = verificationStatuses["location"] != "pending") { Text("Verify") }
+            TextButton(onClick = onLocationVerification, enabled = true) { Text("Verify") }
         }
         if (verificationMessage.isNotBlank()) Text(verificationMessage, color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
         Text("Your chosen profile details appear in Discover.", color = muted, fontSize = 11.sp)
